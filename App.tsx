@@ -1,8 +1,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ShoppingCart, Store, Info, Phone, Search, Menu, X, Settings, CheckCircle, MapPin, AlertTriangle, ChevronRight, ChevronLeft } from 'lucide-react';
-import { ViewType, Category, Product, CartItem, Order, Slide } from './types';
-import { INITIAL_PRODUCTS, INITIAL_SLIDES } from './data';
+import { ShoppingCart, Store, Info, Phone, Search, Menu, X, Settings, CheckCircle, MapPin, AlertTriangle, ChevronRight, ChevronLeft, ArrowUpDown, Megaphone, Star, MessageSquare } from 'lucide-react';
+import { ViewType, Category, Product, CartItem, Order, Slide, Coupon, Review, StoreConfig } from './types';
+import { INITIAL_PRODUCTS, INITIAL_SLIDES, INITIAL_COUPONS, INITIAL_REVIEWS, INITIAL_STORE_CONFIG } from './data';
 import { supabase } from './supabase';
 import AdminPanel from './components/AdminPanel';
 import CartSidebar from './components/CartSidebar';
@@ -22,6 +22,10 @@ const App: React.FC = () => {
   const [products, setProducts] = useState<Product[]>([]);
   const [slides, setSlides] = useState<Slide[]>([]);
   const [orders, setOrders] = useState<Order[]>([]);
+  const [coupons, setCoupons] = useState<Coupon[]>(INITIAL_COUPONS);
+  const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
+  const [storeConfig, setStoreConfig] = useState<StoreConfig>(INITIAL_STORE_CONFIG);
+
   const [isLoading, setIsLoading] = useState(true);
   const [dbError, setDbError] = useState<boolean>(false);
   const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
@@ -29,6 +33,7 @@ const App: React.FC = () => {
   const [cart, setCart] = useState<CartItem[]>([]);
   const [activeCategory, setActiveCategory] = useState<Category>(Category.ALL);
   const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC'>('DEFAULT');
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentSlide, setCurrentSlide] = useState(0);
@@ -128,12 +133,19 @@ const App: React.FC = () => {
   const cartTotal = useMemo(() => cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0), [cart]);
 
   const filteredProducts = useMemo(() => {
-    return products.filter(p => {
+    const list = products.filter(p => {
       const matchesCategory = activeCategory === Category.ALL || p.category === activeCategory;
       const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
       return matchesCategory && matchesSearch;
     });
-  }, [products, activeCategory, searchQuery]);
+
+    if (sortBy === 'PRICE_ASC') {
+      return [...list].sort((a, b) => a.price - b.price);
+    } else if (sortBy === 'PRICE_DESC') {
+      return [...list].sort((a, b) => b.price - a.price);
+    }
+    return list;
+  }, [products, activeCategory, searchQuery, sortBy]);
 
   const placeOrder = async (customerData: { name: string, phone: string, address: string }) => {
     const newOrder = {
@@ -169,6 +181,13 @@ const App: React.FC = () => {
   return (
     <div className="min-h-screen flex flex-col font-sans bg-gray-50">
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
+
+      {storeConfig.isAnnouncementActive && storeConfig.announcementText && (
+        <div className="bg-emerald-900 text-emerald-100 px-4 py-2 text-center text-xs font-bold flex items-center justify-center gap-2 animate-fade-in border-b border-emerald-800">
+          <Megaphone size={14} className="text-emerald-400 shrink-0" />
+          <span>{storeConfig.announcementText}</span>
+        </div>
+      )}
 
       <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b shadow-sm">
         <div className="max-w-7xl mx-auto px-4 h-20 flex justify-between items-center gap-4">
@@ -287,6 +306,39 @@ const App: React.FC = () => {
                 ))}
               </div>
 
+              {/* Filter and Sort Bar */}
+              <div className="bg-white p-4 md:p-5 rounded-3xl border border-gray-100 shadow-sm flex flex-col sm:flex-row gap-4 items-center justify-between mb-6">
+                <div className="text-sm font-bold text-gray-500 flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></span>
+                  মোট {filteredProducts.length}টি পণ্য রয়েছে
+                </div>
+                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
+                  <span className="text-xs font-black text-gray-400 uppercase tracking-wider flex items-center gap-1.5 mr-1">
+                    <ArrowUpDown size={14} className="text-emerald-600" /> দাম অনুযায়ী সাজান:
+                  </span>
+                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
+                    <button
+                      onClick={() => setSortBy('DEFAULT')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'DEFAULT' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
+                    >
+                      ডিফল্ট
+                    </button>
+                    <button
+                      onClick={() => setSortBy('PRICE_ASC')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'PRICE_ASC' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
+                    >
+                      কম থেকে বেশি
+                    </button>
+                    <button
+                      onClick={() => setSortBy('PRICE_DESC')}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'PRICE_DESC' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
+                    >
+                      বেশি থেকে কম
+                    </button>
+                  </div>
+                </div>
+              </div>
+
               <div id="products" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 md:gap-6">
                 {filteredProducts.map(p => (
                   <ProductCard key={p.id} product={p} onAddToCart={addToCart} onQuickView={() => setSelectedProduct(p)} />
@@ -297,6 +349,38 @@ const App: React.FC = () => {
                 <div className="py-20 text-center flex flex-col items-center">
                   <div className="bg-gray-100 p-6 rounded-full mb-4 text-gray-300"><Search size={48}/></div>
                   <p className="text-gray-500 font-bold">দুঃখিত, কোনো পণ্য পাওয়া যায়নি!</p>
+                </div>
+              )}
+
+              {/* Customer Reviews Section */}
+              {reviews.length > 0 && (
+                <div className="mt-20 pt-12 border-t border-gray-200">
+                  <div className="text-center mb-10">
+                    <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest bg-emerald-50 px-4 py-1.5 rounded-full inline-block mb-3">গ্রাহকদের মন্তব্য</span>
+                    <h3 className="text-3xl font-black text-emerald-950">আমাদের সন্তুষ্ট গ্রাহকদের মতামত</h3>
+                    <p className="text-gray-500 text-sm font-medium mt-2">বদলগাছীর বাসিন্দারা কেন সামসুল'স গ্রোসরি পছন্দ করেন</p>
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                    {reviews.map(r => (
+                      <div key={r.id} className="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
+                        <div>
+                          <div className="flex text-amber-400 mb-4">
+                            {[...Array(r.rating)].map((_, i) => <Star key={i} size={16} fill="currentColor" />)}
+                          </div>
+                          <p className="text-gray-700 font-medium text-sm leading-relaxed mb-6 italic">"{r.comment}"</p>
+                        </div>
+                        <div className="flex items-center gap-3 pt-4 border-t border-gray-50">
+                          <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-sm">
+                            {r.customerName.charAt(0)}
+                          </div>
+                          <div>
+                            <h4 className="font-bold text-gray-900 text-sm">{r.customerName}</h4>
+                            <p className="text-xs text-gray-400 font-medium">{r.location}</p>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
                 </div>
               )}
             </div>
@@ -344,6 +428,9 @@ const App: React.FC = () => {
             products={products} setProducts={setProducts} 
             slides={slides} setSlides={setSlides}
             orders={orders} setOrders={setOrders}
+            coupons={coupons} setCoupons={setCoupons}
+            reviews={reviews} setReviews={setReviews}
+            storeConfig={storeConfig} setStoreConfig={setStoreConfig}
             needsSetup={dbError}
             fetchData={fetchData}
           />

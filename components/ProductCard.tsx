@@ -11,6 +11,10 @@ interface ProductCardProps {
 
 const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuickView }) => {
   const isOutOfStock = product.stock !== undefined && product.stock <= 0;
+  const hasDiscount = product.originalPrice && product.originalPrice > product.price;
+  const discountPercent = hasDiscount 
+    ? Math.round(((product.originalPrice! - product.price) / product.originalPrice!) * 100)
+    : 0;
 
   return (
     <div className={`bg-white rounded-3xl shadow-sm border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300 flex flex-col group relative ${isOutOfStock ? 'opacity-70' : ''}`}>
@@ -20,6 +24,13 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
           alt={product.name} 
           className={`w-full h-full object-cover transform transition duration-700 ${isOutOfStock ? 'scale-100 filter grayscale-[30%]' : 'group-hover:scale-110'}`}
         />
+        
+        {/* Discount Tag */}
+        {hasDiscount && !isOutOfStock && (
+          <div className="absolute top-3 right-3 bg-red-600 text-white text-[10px] font-black px-2.5 py-1 rounded-full shadow-md z-10 animate-bounce">
+            {discountPercent}% ছাড়
+          </div>
+        )}
         
         {/* Hover Overlay */}
         <div className="absolute inset-0 bg-emerald-900/40 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center gap-2">
@@ -42,11 +53,11 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
         </div>
 
         {isOutOfStock ? (
-          <div className="absolute top-4 left-4 bg-red-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-sm uppercase tracking-wide">
+          <div className="absolute top-3 left-3 bg-red-600 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-sm uppercase tracking-wide">
             স্টক শেষ
           </div>
         ) : product.stock < 10 ? (
-          <div className="absolute top-4 left-4 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-sm">
+          <div className="absolute top-3 left-3 bg-amber-500 text-white text-[10px] font-black px-2.5 py-1 rounded-lg shadow-sm">
             স্টক সীমিত ({product.stock} {product.unit})
           </div>
         ) : null}
@@ -62,9 +73,16 @@ const ProductCard: React.FC<ProductCardProps> = ({ product, onAddToCart, onQuick
         
         <div className="mt-auto flex items-end justify-between pt-2">
           <div className="flex flex-col">
-            <span className="text-xl font-black text-emerald-800 leading-none tracking-tight">
-              ৳ {product.price}
-            </span>
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-xl font-black text-emerald-800 leading-none tracking-tight">
+                ৳ {product.price}
+              </span>
+              {hasDiscount && (
+                <span className="text-xs font-bold text-gray-400 line-through">
+                  ৳ {product.originalPrice}
+                </span>
+              )}
+            </div>
             <span className="text-[10px] text-gray-400 font-bold mt-1 uppercase">প্রতি {product.unit}</span>
           </div>
           {isOutOfStock ? (
