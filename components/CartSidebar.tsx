@@ -1,7 +1,7 @@
-
 import React, { useState } from 'react';
-import { X, Trash2, Plus, Minus, ShoppingCart, ArrowRight, Tag, Truck, CheckCircle2, AlertCircle } from 'lucide-react';
+import { X, Trash2, Plus, Minus, ShoppingBag, ArrowRight, Tag, Truck, AlertCircle } from 'lucide-react';
 import { CartItem, Coupon } from '../types';
+import { ProductImage } from './ProductImage';
 
 interface CartSidebarProps {
   isOpen: boolean;
@@ -17,12 +17,12 @@ interface CartSidebarProps {
   freeDeliveryMin?: number;
 }
 
-const CartSidebar: React.FC<CartSidebarProps> = ({ 
-  isOpen, 
-  onClose, 
-  cart, 
-  updateQuantity, 
-  removeFromCart, 
+const CartSidebar: React.FC<CartSidebarProps> = ({
+  isOpen,
+  onClose,
+  cart,
+  updateQuantity,
+  removeFromCart,
   onCheckout,
   coupons = [],
   appliedCoupon = null,
@@ -33,21 +33,19 @@ const CartSidebar: React.FC<CartSidebarProps> = ({
   const [couponInput, setCouponInput] = useState('');
   const [couponError, setCouponError] = useState('');
 
-  const subtotal = cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0);
+  if (!isOpen) return null;
 
-  // Free delivery calculation
+  const subtotal = cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
   const remainingForFreeDelivery = Math.max(0, freeDeliveryMin - subtotal);
-  const freeDeliveryProgress = Math.min(100, (subtotal / freeDeliveryMin) * 100);
-  const actualDeliveryFee = subtotal >= freeDeliveryMin ? 0 : deliveryFee;
+  const freeDeliveryProgress = freeDeliveryMin > 0 ? Math.min(100, (subtotal / freeDeliveryMin) * 100) : 100;
+  const actualDeliveryFee = subtotal === 0 ? 0 : subtotal >= freeDeliveryMin ? 0 : deliveryFee;
 
-  // Coupon discount calculation
   let discountAmount = 0;
   if (appliedCoupon && subtotal >= appliedCoupon.minOrderAmount) {
-    if (appliedCoupon.discountType === 'PERCENTAGE') {
-      discountAmount = Math.round((subtotal * appliedCoupon.discountValue) / 100);
-    } else {
-      discountAmount = appliedCoupon.discountValue;
-    }
+    discountAmount =
+      appliedCoupon.discountType === 'PERCENTAGE'
+        ? Math.round((subtotal * appliedCoupon.discountValue) / 100)
+        : appliedCoupon.discountValue;
   }
 
   const grandTotal = Math.max(0, subtotal - discountAmount + actualDeliveryFee);
@@ -58,89 +56,126 @@ const CartSidebar: React.FC<CartSidebarProps> = ({
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
 
-    const found = coupons.find(c => c.code.toUpperCase() === code && c.isActive);
+    const found = coupons.find((c) => c.code.toUpperCase() === code && c.isActive);
     if (!found) {
-      setCouponError('অবৈধ বা মেয়াদোত্তীর্ণ কুপন কোড!');
+      setCouponError('কুপন কোডটি সঠিক নয় বা মেয়াদোত্তীর্ণ।');
       return;
     }
-
     if (subtotal < found.minOrderAmount) {
-      setCouponError(`এই কুপনটি ব্যবহার করতে ন্যূনতম ৳${found.minOrderAmount} টাকার কেনাকাটা করুন!`);
+      setCouponError(`এই কুপনের জন্য ন্যূনতম ৳${found.minOrderAmount} টাকার কেনাকাটা প্রয়োজন।`);
       return;
     }
-
     if (setAppliedCoupon) {
       setAppliedCoupon(found);
       setCouponInput('');
-      setCouponError('');
     }
   };
 
-  if (!isOpen) return null;
-
   return (
     <div className="fixed inset-0 z-50 overflow-hidden">
-      <div className="absolute inset-0 bg-black/40 backdrop-blur-sm transition-opacity" onClick={onClose} />
-      
-      <div className="absolute right-0 top-0 h-full w-full max-w-md bg-white shadow-2xl flex flex-col animate-fade-in translate-x-0 transition-transform">
-        <div className="p-6 border-b flex justify-between items-center bg-emerald-50">
-          <div className="flex items-center gap-3">
-            <ShoppingCart className="text-emerald-700" size={24} />
-            <h2 className="text-xl font-bold text-emerald-900">আপনার ব্যাগ ({cart.length})</h2>
+      <div className="absolute inset-0 bg-[#141C18]/40 backdrop-blur-sm" onClick={onClose} />
+
+      <aside className="absolute right-0 top-0 h-full w-full max-w-md bg-white border-l border-[#E2E6E1] flex flex-col animate-fade-in">
+        <div className="px-6 py-5 border-b border-[#E2E6E1] flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <ShoppingBag size={20} className="text-[#0F5C3F]" />
+            <h2 className="font-display text-xl text-[#141C18]">
+              আপনার ব্যাগ <span className="text-[#6C7771] font-sans text-sm tabular-nums">({cart.length})</span>
+            </h2>
           </div>
-          <button onClick={onClose} className="p-2 hover:bg-white rounded-full transition text-emerald-800">
-            <X size={24} />
+          <button
+            onClick={onClose}
+            className="p-2 text-[#6C7771] hover:text-[#141C18] hover:bg-[#F1F3EF] rounded-lg transition-colors"
+            aria-label="বন্ধ করুন"
+          >
+            <X size={20} />
           </button>
         </div>
 
-        {/* Free Delivery Bar */}
-        {cart.length > 0 && (
-          <div className="bg-emerald-900 text-white p-3 px-6 text-xs font-medium flex flex-col gap-1.5 shadow-inner">
-            <div className="flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-bold">
-                <Truck size={15} className="text-emerald-400" />
-                {remainingForFreeDelivery === 0 ? (
-                  <span className="text-emerald-300">অভিনন্দন! আপনি ফ্রি ডেলিভারি পাচ্ছেন! 🎉</span>
-                ) : (
-                  <span>আর ৳{remainingForFreeDelivery} টাকার কেনাকাটায় ফ্রি ডেলিভারি!</span>
-                )}
+        {cart.length > 0 && freeDeliveryMin > 0 && (
+          <div className="px-6 py-3 bg-[#F8F9F7] border-b border-[#E2E6E1] space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <span className="flex items-center gap-1.5 text-[#141C18] font-medium">
+                <Truck size={14} className="text-[#0F5C3F]" />
+                {remainingForFreeDelivery === 0
+                  ? 'আপনি ফ্রি ডেলিভারি পাচ্ছেন'
+                  : `আর ৳${remainingForFreeDelivery} যোগ করলেই ফ্রি ডেলিভারি`}
               </span>
-              <span className="font-mono text-[10px] text-emerald-300 font-bold">{Math.round(freeDeliveryProgress)}%</span>
+              <span className="font-mono-tabular text-[#6C7771]">{Math.round(freeDeliveryProgress)}%</span>
             </div>
-            <div className="w-full bg-emerald-950 rounded-full h-1.5 overflow-hidden">
-              <div 
-                className="bg-emerald-400 h-full transition-all duration-500 rounded-full" 
+            <div className="w-full h-1.5 bg-[#E2E6E1] rounded-full overflow-hidden">
+              <div
+                className="h-full bg-[#0F5C3F] transition-all duration-300"
                 style={{ width: `${freeDeliveryProgress}%` }}
               />
             </div>
           </div>
         )}
 
-        <div className="flex-grow overflow-y-auto p-4 space-y-4 no-scrollbar">
+        <div className="flex-1 overflow-y-auto px-6 divide-y divide-[#E2E6E1] no-scrollbar">
           {cart.length === 0 ? (
-            <div className="flex flex-col items-center justify-center h-full text-gray-400">
-              <ShoppingCart size={80} strokeWidth={1} />
-              <p className="mt-4 text-lg font-medium">আপনার ব্যাগ এখন খালি!</p>
-              <button onClick={onClose} className="mt-4 text-emerald-600 font-bold underline">বাজার করতে যান</button>
+            <div className="h-full flex flex-col items-center justify-center text-center py-12">
+              <ShoppingBag size={42} strokeWidth={1.3} className="text-[#6C7771] mb-3" />
+              <p className="text-base font-medium text-[#141C18]">আপনার ব্যাগ এখন খালি</p>
+              <p className="text-xs text-[#6C7771] mt-1 mb-5">পছন্দের তাজা পণ্য ব্যাগে যোগ করুন।</p>
+              <button
+                onClick={onClose}
+                className="text-sm font-semibold text-[#0F5C3F] hover:underline"
+              >
+                পণ্য দেখুন
+              </button>
             </div>
           ) : (
-            cart.map(item => (
-              <div key={item.product.id} className="flex gap-4 p-3 bg-white rounded-xl border border-gray-100 shadow-sm hover:border-emerald-100 transition">
-                <img src={item.product.image} alt={item.product.name} className="w-20 h-20 object-cover rounded-lg bg-gray-50" />
-                <div className="flex-grow">
-                  <h4 className="font-bold text-gray-800 leading-tight">{item.product.name}</h4>
-                  <p className="text-xs text-gray-400 mt-1">প্রতি {item.product.unit} ৳ {item.product.price}</p>
-                  
+            cart.map((item) => (
+              <div key={item.product.id} className="py-4 flex gap-4">
+                <div className="w-20 h-20 rounded-xl overflow-hidden border border-[#E2E6E1] shrink-0">
+                  <ProductImage
+                    src={item.product.image}
+                    alt={item.product.name}
+                    category={item.product.category}
+                  />
+                </div>
+                <div className="flex-1 min-w-0 flex flex-col justify-between">
+                  <div>
+                    <h4 className="text-sm font-semibold text-[#141C18] leading-snug line-clamp-1">
+                      {item.product.name}
+                    </h4>
+                    <p className="text-xs text-[#6C7771] mt-0.5 tabular-nums">
+                      ৳{item.product.price} / {item.product.unit}
+                    </p>
+                  </div>
+
                   <div className="flex items-center justify-between mt-3">
-                    <div className="flex items-center gap-2 bg-gray-50 px-2 py-1 rounded-lg border">
-                      <button onClick={() => updateQuantity(item.product.id, -1)} className="p-1 hover:bg-emerald-100 rounded transition"><Minus size={14} /></button>
-                      <span className="w-6 text-center font-bold text-emerald-800">{item.quantity}</span>
-                      <button onClick={() => updateQuantity(item.product.id, 1)} className="p-1 hover:bg-emerald-100 rounded transition"><Plus size={14} /></button>
+                    <div className="inline-flex items-center border border-[#E2E6E1] rounded-lg bg-[#F8F9F7]">
+                      <button
+                        onClick={() => updateQuantity(item.product.id, -1)}
+                        className="p-1.5 text-[#4B5751] hover:text-[#141C18] transition-colors"
+                        aria-label="কমান"
+                      >
+                        <Minus size={13} />
+                      </button>
+                      <span className="w-7 text-center text-xs font-semibold font-mono-tabular text-[#141C18]">
+                        {item.quantity}
+                      </span>
+                      <button
+                        onClick={() => updateQuantity(item.product.id, 1)}
+                        className="p-1.5 text-[#4B5751] hover:text-[#141C18] transition-colors"
+                        aria-label="বাড়ান"
+                      >
+                        <Plus size={13} />
+                      </button>
                     </div>
-                    <div className="flex items-center gap-4">
-                      <span className="font-bold text-emerald-700">৳ {item.product.price * item.quantity}</span>
-                      <button onClick={() => removeFromCart(item.product.id)} className="text-red-400 hover:text-red-600 transition">
-                        <Trash2 size={18} />
+
+                    <div className="flex items-center gap-3">
+                      <span className="font-mono-tabular text-sm font-semibold text-[#141C18]">
+                        ৳{item.product.price * item.quantity}
+                      </span>
+                      <button
+                        onClick={() => removeFromCart(item.product.id)}
+                        className="text-[#6C7771] hover:text-red-700 transition-colors"
+                        aria-label="মুছুন"
+                      >
+                        <Trash2 size={15} />
                       </button>
                     </div>
                   </div>
@@ -151,86 +186,83 @@ const CartSidebar: React.FC<CartSidebarProps> = ({
         </div>
 
         {cart.length > 0 && (
-          <div className="p-5 border-t bg-gray-50 shadow-inner space-y-3">
-            {/* Coupon input */}
-            <div className="bg-white p-3 rounded-2xl border border-gray-200">
-              {appliedCoupon ? (
-                <div className="flex items-center justify-between bg-emerald-50 p-2.5 px-3 rounded-xl border border-emerald-200">
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-800">
-                    <CheckCircle2 size={16} className="text-emerald-600" />
-                    কুপন: <span className="font-mono bg-emerald-200 px-2 py-0.5 rounded text-emerald-900">{appliedCoupon.code}</span> (ছাড় -৳{discountAmount})
-                  </div>
-                  <button 
-                    onClick={() => setAppliedCoupon && setAppliedCoupon(null)}
-                    className="text-xs font-bold text-red-500 hover:underline ml-2"
-                  >
-                    মুছুন
-                  </button>
-                </div>
-              ) : (
+          <div className="p-6 border-t border-[#E2E6E1] bg-[#F8F9F7] space-y-4">
+            {appliedCoupon ? (
+              <div className="flex items-center justify-between text-xs py-2.5 px-3 rounded-lg bg-[#EBF4F0] text-[#0F5C3F]">
+                <span className="font-semibold tabular-nums">
+                  কুপন <span className="font-mono-tabular">{appliedCoupon.code}</span> · ছাড় -৳{discountAmount}
+                </span>
+                <button
+                  onClick={() => setAppliedCoupon && setAppliedCoupon(null)}
+                  className="text-red-700 hover:underline font-medium"
+                >
+                  মুছুন
+                </button>
+              </div>
+            ) : (
+              <div>
                 <form onSubmit={handleApplyCoupon} className="flex gap-2">
-                  <div className="relative flex-grow">
-                    <Tag size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                    <input 
-                      type="text" 
+                  <div className="relative flex-1">
+                    <Tag size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6C7771]" />
+                    <input
+                      type="text"
                       value={couponInput}
-                      onChange={e => setCouponInput(e.target.value)}
-                      placeholder="কুপন কোড (যেমন: SAMSUL50)"
-                      className="w-full pl-8 pr-3 py-2 text-xs font-bold uppercase rounded-xl border border-gray-200 focus:border-emerald-500 outline-none bg-gray-50"
+                      onChange={(e) => setCouponInput(e.target.value)}
+                      placeholder="কুপন কোড (SAMSUL50)"
+                      className="w-full h-10 pl-8 pr-3 text-xs uppercase bg-white border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg outline-none font-mono-tabular"
                     />
                   </div>
-                  <button 
-                    type="submit" 
-                    className="bg-emerald-700 text-white px-4 py-2 rounded-xl text-xs font-black hover:bg-emerald-800 transition"
+                  <button
+                    type="submit"
+                    className="h-10 px-4 bg-[#141C18] hover:bg-[#0F5C3F] text-white rounded-lg text-xs font-semibold transition-colors whitespace-nowrap"
                   >
-                    প্রয়োগ
+                    প্রয়োগ
                   </button>
                 </form>
-              )}
-              {couponError && (
-                <p className="text-[10px] font-bold text-red-500 mt-1.5 flex items-center gap-1">
-                  <AlertCircle size={12} /> {couponError}
-                </p>
-              )}
-            </div>
+                {couponError && (
+                  <p className="text-xs text-red-700 mt-1.5 flex items-center gap-1">
+                    <AlertCircle size={13} /> {couponError}
+                  </p>
+                )}
+              </div>
+            )}
 
-            {/* Calculations breakdown */}
-            <div className="space-y-1.5 text-xs text-gray-600 font-medium px-1">
+            <div className="space-y-1.5 text-sm text-[#4B5751]">
               <div className="flex justify-between">
-                <span>পণ্যগুলোর মোট মূল্য:</span>
-                <span className="font-bold text-gray-800">৳ {subtotal}</span>
+                <span>পণ্যের মূল্য</span>
+                <span className="font-mono-tabular text-[#141C18]">৳{subtotal}</span>
               </div>
               {discountAmount > 0 && (
-                <div className="flex justify-between text-emerald-700 font-bold">
-                  <span>কুপন ডিসকাউন্ট:</span>
-                  <span>- ৳ {discountAmount}</span>
+                <div className="flex justify-between text-[#0F5C3F]">
+                  <span>কুপন ছাড়</span>
+                  <span className="font-mono-tabular">-৳{discountAmount}</span>
                 </div>
               )}
               <div className="flex justify-between">
-                <span>ডেলিভারি চার্জ:</span>
-                <span className="font-bold text-gray-800">
-                  {actualDeliveryFee === 0 ? <span className="text-emerald-600 font-black">ফ্রি (০৳)</span> : `৳ ${actualDeliveryFee}`}
+                <span>ডেলিভারি চার্জ</span>
+                <span className="font-mono-tabular text-[#141C18]">
+                  {actualDeliveryFee === 0 ? 'ফ্রি' : `৳${actualDeliveryFee}`}
                 </span>
+              </div>
+              <div className="flex justify-between items-baseline pt-3 border-t border-[#E2E6E1] text-[#141C18]">
+                <span className="font-semibold">সর্বমোট</span>
+                <span className="font-mono-tabular text-2xl font-semibold">৳{grandTotal}</span>
               </div>
             </div>
 
-            <div className="flex justify-between items-center pt-2 border-t border-gray-200">
-              <span className="text-gray-800 font-black text-sm">সর্বমোট প্রদেয়:</span>
-              <span className="text-2xl font-black text-emerald-800">৳ {grandTotal}</span>
-            </div>
-
-            <button 
+            <button
               onClick={onCheckout}
-              className="w-full bg-emerald-600 text-white py-4 rounded-xl font-bold text-lg hover:bg-emerald-700 transition flex items-center justify-center gap-3 shadow-lg shadow-emerald-200 active:scale-95"
+              className="w-full h-12 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl font-semibold text-sm transition-colors flex items-center justify-center gap-2"
             >
-              চেকআউট করুন <ArrowRight size={20} />
+              <span>চেকআউট করুন</span>
+              <ArrowRight size={17} />
             </button>
-            <p className="text-center text-[10px] text-gray-400 mt-2">
-              * ক্যাশ অন ডেলিভারি (পণ্য হাতে পেয়ে পেমেন্ট করবেন)
+            <p className="text-center text-xs text-[#6C7771]">
+              ক্যাশ অন ডেলিভারি · পণ্য হাতে পেয়ে মূল্য পরিশোধ
             </p>
           </div>
         )}
-      </div>
+      </aside>
     </div>
   );
 };

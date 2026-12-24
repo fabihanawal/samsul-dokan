@@ -1,4 +1,3 @@
-
 export enum Category {
   RICE = 'চাল',
   OIL = 'তেল',
@@ -29,11 +28,21 @@ export interface Slide {
   title: string;
   subtitle: string;
   buttonText: string;
+  sortOrder?: number;
 }
 
 export interface CartItem {
   product: Product;
   quantity: number;
+}
+
+export interface OrderItem {
+  productId: string;
+  name: string;
+  price: number;
+  unit: string;
+  quantity: number;
+  image: string;
 }
 
 export interface Coupon {
@@ -47,12 +56,13 @@ export interface Coupon {
 
 export interface Review {
   id: string;
+  userId?: string;
   customerName: string;
   location: string;
   rating: number;
   comment: string;
   date: string;
-  isApproved?: boolean;
+  isApproved: boolean;
 }
 
 export interface StoreConfig {
@@ -66,22 +76,48 @@ export interface StoreConfig {
   isAnnouncementActive: boolean;
 }
 
+export interface SavedAddress {
+  id: string;
+  label: string;
+  address: string;
+  isDefault: boolean;
+}
+
+export interface UserProfile {
+  id: string;
+  uid: string;
+  email: string;
+  name: string;
+  phone: string;
+  photoURL?: string;
+  addresses: SavedAddress[];
+}
+
+export type OrderStatus = 'Pending' | 'Processing' | 'Delivered' | 'Cancelled';
+
 export interface Order {
   id: string;
+  userId: string;
   customerName: string;
   phone: string;
   address: string;
-  items: CartItem[];
-  subtotal?: number;
-  discount?: number;
-  deliveryFee?: number;
+  notes?: string;
+  items: OrderItem[];
+  subtotal: number;
+  discount: number;
+  deliveryFee: number;
   total: number;
   couponCode?: string;
-  status: 'Pending' | 'Delivered' | 'Cancelled';
+  paymentMethod: 'COD';
+  status: OrderStatus;
   date: string;
-  paymentMethod?: string;
-  notes?: string;
 }
 
-export type ViewType = 'STORE' | 'ADMIN' | 'CHECKOUT' | 'ABOUT' | 'ORDER_SUCCESS' | 'SETUP_REQUIRED';
-
+export type ViewType =
+  | 'STORE'
+  | 'ADMIN'
+  | 'CHECKOUT'
+  | 'ABOUT'
+  | 'ORDER_SUCCESS'
+  | 'MY_ORDERS'
+  | 'PROFILE';

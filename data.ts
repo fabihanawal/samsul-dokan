@@ -1,457 +1,479 @@
+import { Category, Coupon, Product, Review, Slide, StoreConfig } from './types';
+import heroFreshGrocery from './src/assets/images/hero_fresh_grocery_1798071178825.jpg';
+import heroOffersBundle from './src/assets/images/hero_offers_bundle_1798071178874.jpg';
+import heroOrganicProduce from './src/assets/images/hero_organic_produce_1798071179723.jpg';
+import catRiceGrains from './src/assets/images/cat_rice_grains_1798071179818.jpg';
+import catOilPantry from './src/assets/images/cat_oil_pantry_1798071179315.jpg';
+import catFreshProduce from './src/assets/images/cat_fresh_produce_1798071180432.jpg';
 
-import { Category, Product, Slide } from './types';
+export const STORE_MEDIA = {
+  heroFreshGrocery,
+  heroOffersBundle,
+  heroOrganicProduce,
+  catRiceGrains,
+  catOilPantry,
+  catFreshProduce
+};
 
+// Note: Empty string for secondary categories tells ProductImage to render
+// a crisp, bespoke botanical/editorial studio visual (zero fragile external URLs!).
 export const INITIAL_PRODUCTS: Product[] = [
   // --- চাল (RICE) ---
   {
-    id: '1',
+    id: 'rice_miniket',
     name: 'মিনিকেট চাল (১ কেজি)',
     price: 68,
     unit: 'কেজি',
     category: Category.RICE,
-    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&q=80&w=400',
+    image: catRiceGrains,
     description: 'উন্নত মানের পরিষ্কার ও ঝকঝকে মিনিকেট চাল।',
     stock: 100
   },
   {
-    id: '1_2',
+    id: 'rice_basmati',
     name: 'বাসমতি চাল (১ কেজি)',
     price: 220,
     originalPrice: 250,
     unit: 'কেজি',
     category: Category.RICE,
-    image: 'https://images.unsplash.com/photo-1536304997881-a372c179924b?auto=format&fit=crop&q=80&w=400',
-    description: 'দারুণ সুগন্ধি এবং লম্বা দানার প্রিমিয়াম বাসমতি চাল।',
+    image: catRiceGrains,
+    description: 'দারুণ সুগন্ধি এবং লম্বা দানার প্রিমিয়াম বাসমতি চাল।',
     stock: 50,
     isOffer: true
   },
   {
-    id: '1_3',
+    id: 'rice_nazirshail',
     name: 'নাজিরশাইল চাল (১ কেজি)',
     price: 75,
     unit: 'কেজি',
     category: Category.RICE,
-    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&q=80&w=400',
+    image: catRiceGrains,
     description: 'চিকন ও ঝরঝরে ভাতের জন্য সুপরিচিত নাজিরশাইল চাল।',
     stock: 120
   },
   {
-    id: '1_4',
+    id: 'rice_kataribhog',
     name: 'কাটারিভোগ চাল (১ কেজি)',
     price: 90,
     unit: 'কেজি',
     category: Category.RICE,
-    image: 'https://images.unsplash.com/photo-1586201375761-83865001e31c?auto=format&fit=crop&q=80&w=400',
+    image: catRiceGrains,
     description: 'দিনাজপুরের ঐতিহ্যবাহী সুস্বাদু ও সুগন্ধি কাটারিভোগ চাল।',
     stock: 80
   },
   {
-    id: '1_5',
-    name: 'চিনিগুঁড়া পোলাও চাল (১ কেজি)',
+    id: 'rice_chinigura',
+    name: 'চিনিগুঁড়া পোলাও চাল (১ কেজি)',
     price: 140,
     unit: 'কেজি',
     category: Category.RICE,
-    image: 'https://images.unsplash.com/photo-1596560548464-f010549b84d7?auto=format&fit=crop&q=80&w=400',
-    description: 'পোলাও, বিরিয়ানি ও পায়েসের জন্য সুগন্ধি চিনিগুঁড়া চাল।',
+    image: catRiceGrains,
+    description: 'পোলাও, বিরিয়ানি ও পায়েসের জন্য সুগন্ধি চিনিগুঁড়া চাল।',
     stock: 60
   },
 
   // --- তেল (OIL) ---
   {
-    id: '2',
-    name: 'রূপচাঁদা সয়াবিন তেল (২ লিটার)',
+    id: 'oil_rupchanda_2l',
+    name: 'রূপচাঁদা সয়াবিন তেল (২ লিটার)',
     price: 380,
     originalPrice: 410,
     unit: 'বোতল',
     category: Category.OIL,
-    image: 'https://images.unsplash.com/photo-1620706859477-e4abc8a7b2a7?auto=format&fit=crop&q=80&w=400',
-    description: 'ভিটামিন এ সমৃদ্ধ খাঁটি সয়াবিন তেল।',
+    image: catOilPantry,
+    description: 'ভিটামিন এ সমৃদ্ধ খাঁটি সয়াবিন তেল।',
     stock: 50,
     isOffer: true
   },
   {
-    id: '2_2',
-    name: 'বসুন্ধরা সয়াবিন তেল (১ লিটার)',
+    id: 'oil_bashundhara_1l',
+    name: 'বসুন্ধরা সয়াবিন তেল (১ লিটার)',
     price: 190,
     unit: 'বোতল',
     category: Category.OIL,
-    image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&q=80&w=400',
-    description: 'শতভাগ বিশুদ্ধ ও স্বাস্থ্যসম্মত সয়াবিন তেল।',
+    image: catOilPantry,
+    description: 'শতভাগ বিশুদ্ধ ও স্বাস্থ্যসম্মত সয়াবিন তেল।',
     stock: 80
   },
   {
-    id: '2_3',
+    id: 'oil_mustard_500ml',
     name: 'রাঁধুনী খাঁটি সরিষার তেল (৫০০ মিলি)',
     price: 120,
     unit: 'বোতল',
     category: Category.OIL,
-    image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&q=80&w=400',
-    description: 'ঝাঁঝালো ও খাঁটি সরিষার তেল, যা রান্নায় আনে ঐতিহ্যবাহী স্বাদ।',
+    image: catOilPantry,
+    description: 'ঝাঁঝালো ও খাঁটি সরিষার তেল, রান্নায় আনে ঐতিহ্যবাহী স্বাদ।',
     stock: 70
   },
   {
-    id: '2_4',
+    id: 'oil_coconut_400ml',
     name: 'খাঁটি নারিকেল তেল (৪০০ মিলি)',
     price: 260,
     unit: 'বোতল',
     category: Category.OIL,
-    image: 'https://images.unsplash.com/photo-1620706859477-e4abc8a7b2a7?auto=format&fit=crop&q=80&w=400',
+    image: catOilPantry,
     description: 'চুলের পুষ্টি ও যত্নে শতভাগ খাঁটি নারিকেল তেল।',
     stock: 40
   },
   {
-    id: '2_5',
-    name: 'এক্সট্রা ভার্জিন অলিভ অয়েল (৫০০ মিলি)',
+    id: 'oil_olive_500ml',
+    name: 'এক্সট্রা ভার্জিন অলিভ অয়েল (৫০০ মিলি)',
     price: 650,
     unit: 'বোতল',
     category: Category.OIL,
-    image: 'https://images.unsplash.com/photo-1474979266404-7eaacbcd87c5?auto=format&fit=crop&q=80&w=400',
-    description: 'হৃদবান্ধব এবং রান্নায় ব্যবহারের জন্য সেরা এক্সট্রা ভার্জিন অলিভ অয়েল।',
+    image: catOilPantry,
+    description: 'হৃদবান্ধব এবং রান্নায় ব্যবহারের জন্য সেরা এক্সট্রা ভার্জিন অলিভ অয়েল।',
     stock: 30
   },
 
   // --- শাক-সবজি (VEGETABLES) ---
   {
-    id: '3',
+    id: 'veg_potato_red',
     name: 'দেশি লাল আলু (১ কেজি)',
     price: 55,
     unit: 'কেজি',
     category: Category.VEGETABLES,
-    image: 'https://images.unsplash.com/photo-1518977676601-b53f02bad67b?auto=format&fit=crop&q=80&w=400',
+    image: catFreshProduce,
     description: 'ক্ষেত থেকে তোলা একদম তাজা ও পুষ্টিকর লাল আলু।',
     stock: 200
   },
   {
-    id: '3_2',
+    id: 'veg_tomato',
     name: 'তাজা লাল টমেটো (১ কেজি)',
     price: 100,
     unit: 'কেজি',
     category: Category.VEGETABLES,
-    image: 'https://images.unsplash.com/photo-1595855759920-86582396756a?auto=format&fit=crop&q=80&w=400',
+    image: catFreshProduce,
     description: 'তাজা ও পুষ্টিকর লাল টমেটো, সালাদ ও রান্নার জন্য দারুণ।',
     stock: 80
   },
   {
-    id: '3_3',
-    name: 'দেশি পেঁয়াজ (১ কেজি)',
+    id: 'veg_onion',
+    name: 'দেশি পেঁয়াজ (১ কেজি)',
     price: 85,
     unit: 'কেজি',
     category: Category.VEGETABLES,
-    image: 'https://images.unsplash.com/photo-1508747703725-719777637510?auto=format&fit=crop&q=80&w=400',
-    description: 'রান্নার স্বাদ বাড়াতে চমৎকার ঝাঁঝালো দেশি পেঁয়াজ।',
+    image: catFreshProduce,
+    description: 'রান্নার স্বাদ বাড়াতে চমৎকার ঝাঁঝালো দেশি পেঁয়াজ।',
     stock: 150
   },
   {
-    id: '3_4',
+    id: 'veg_chili',
     name: 'কাঁচা মরিচ (২৫০ গ্রাম)',
     price: 40,
     unit: 'প্যাকেট',
     category: Category.VEGETABLES,
-    image: 'https://images.unsplash.com/photo-1588252303782-cb80119cb665?auto=format&fit=crop&q=80&w=400',
+    image: catFreshProduce,
     description: 'তাজা ও ঝাল কাঁচা মরিচ।',
     stock: 100
   },
   {
-    id: '3_5',
+    id: 'veg_garlic',
     name: 'তাজা দেশি রসুন (১ কেজি)',
     price: 160,
     unit: 'কেজি',
     category: Category.VEGETABLES,
-    image: 'https://images.unsplash.com/photo-1540148426945-6cf22a6b2383?auto=format&fit=crop&q=80&w=400',
-    description: 'রান্নায় সুগন্ধ ও পুষ্টির জন্য দেশি রসুন।',
+    image: catFreshProduce,
+    description: 'রান্নায় সুগন্ধ ও পুষ্টির জন্য দেশি রসুন।',
     stock: 90
   },
 
   // --- ফল (FRUITS) ---
   {
-    id: '4',
+    id: 'fruit_banana',
     name: 'সবরি কলা (১ ডজন)',
     price: 120,
     unit: 'ডজন',
     category: Category.FRUITS,
-    image: 'https://images.unsplash.com/photo-1528825871115-3581a5387919?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:FRUITS',
     description: 'মিষ্টি ও সুস্বাদু সবরি কলা।',
     stock: 30
   },
   {
-    id: '4_2',
+    id: 'fruit_malta',
     name: 'মিষ্টি মাল্টা (১ কেজি)',
     price: 220,
     unit: 'কেজি',
     category: Category.FRUITS,
-    image: 'https://images.unsplash.com/photo-1611080626919-7cf5a9dbab5b?auto=format&fit=crop&q=80&w=400',
-    description: 'রসালো ও ভিটামিন সি সমৃদ্ধ আমদানিকৃত মিষ্টি মাল্টা।',
+    image: 'studio:FRUITS',
+    description: 'রসালো ও ভিটামিন সি সমৃদ্ধ মিষ্টি মাল্টা।',
     stock: 50
   },
   {
-    id: '4_3',
+    id: 'fruit_apple',
     name: 'ফুজি আপেল (১ কেজি)',
     price: 280,
     unit: 'কেজি',
     category: Category.FRUITS,
-    image: 'https://images.unsplash.com/photo-1560806887-1e4cd0b6cbd6?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:FRUITS',
     description: 'মচমচে এবং সুস্বাদু লাল ফুজি আপেল।',
     stock: 40
   },
   {
-    id: '4_4',
+    id: 'fruit_dragon',
     name: 'তাজা ড্রাগন ফল (১ কেজি)',
     price: 320,
+    originalPrice: 360,
     unit: 'কেজি',
     category: Category.FRUITS,
-    image: 'https://images.unsplash.com/photo-1501196354995-cbb51c65aaea?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:FRUITS',
     description: 'পুষ্টিগুণে ভরপুর চমৎকার গোলাপী ড্রাগন ফল।',
-    stock: 25
+    stock: 25,
+    isOffer: true
   },
   {
-    id: '4_5',
+    id: 'fruit_papaya',
     name: 'পাকা পেঁপে (১ পিস)',
     price: 90,
     unit: 'পিস',
     category: Category.FRUITS,
-    image: 'https://images.unsplash.com/photo-1517282009859-f000ec3b26fe?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:FRUITS',
     description: 'মিষ্টি ও হজমে সাহায্যকারী পাকা পেঁপে।',
     stock: 35
   },
 
   // --- নাস্তা (SNACKS) ---
   {
-    id: '5',
+    id: 'snack_chanachur',
     name: 'প্রাণ চানাচুর (১৫০ গ্রাম)',
     price: 45,
     unit: 'প্যাকেট',
     category: Category.SNACKS,
-    image: 'https://images.unsplash.com/photo-1601050690597-df056fb46b45?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:SNACKS',
     description: 'মচমচে এবং ঝাল চানাচুর।',
     stock: 100
   },
   {
-    id: '5_2',
+    id: 'snack_toast',
     name: 'বনফুল টোস্ট বিস্কুট (৩৫০ গ্রাম)',
     price: 75,
     unit: 'প্যাকেট',
     category: Category.SNACKS,
-    image: 'https://images.unsplash.com/photo-1558961312-50a49c95419e?auto=format&fit=crop&q=80&w=400',
-    description: 'চা দিয়ে খাওয়ার জন্য অত্যন্ত মচমচে টোস্ট বিস্কুট।',
+    image: 'studio:SNACKS',
+    description: 'চা দিয়ে খাওয়ার জন্য অত্যন্ত মচমচে টোস্ট বিস্কুট।',
     stock: 60
   },
   {
-    id: '5_3',
+    id: 'snack_noodles',
     name: 'কোকোলা নুডলস (৮ প্যাক)',
     price: 110,
     unit: 'প্যাকেট',
     category: Category.SNACKS,
-    image: 'https://images.unsplash.com/photo-1569718212165-3a8278d5f624?auto=format&fit=crop&q=80&w=400',
-    description: 'বাচ্চাদের পছন্দের ঝটপট মজাদার কোকোলা এগ নুডলস।',
+    image: 'studio:SNACKS',
+    description: 'বাচ্চাদের পছন্দের ঝটপট মজাদার এগ নুডলস।',
     stock: 80
   },
   {
-    id: '5_4',
-    name: 'ডানো ইনস্ট্যান্ট গুঁড়ো দুধ (৫০০ গ্রাম)',
+    id: 'snack_dano_milk',
+    name: 'ডানো গুঁড়ো দুধ (৫০০ গ্রাম)',
     price: 440,
+    originalPrice: 475,
     unit: 'প্যাকেট',
     category: Category.SNACKS,
-    image: 'https://images.unsplash.com/photo-1550583724-b2692b85b150?auto=format&fit=crop&q=80&w=400',
-    description: 'চা, মিষ্টি ও সাধারণ পানের জন্য পুষ্টিকর ফুল ক্রিম গুঁড়ো দুধ।',
-    stock: 45
+    image: 'studio:SNACKS',
+    description: 'চা, মিষ্টি ও সাধারণ পানের জন্য ফুল ক্রিম গুঁড়ো দুধ।',
+    stock: 45,
+    isOffer: true
   },
   {
-    id: '5_5',
+    id: 'snack_tea',
     name: 'ইস্পাহানি মির্জাপুর চা পাতা (৪০০ গ্রাম)',
     price: 165,
     unit: 'প্যাকেট',
     category: Category.SNACKS,
-    image: 'https://images.unsplash.com/photo-1576092768241-dec231879fc3?auto=format&fit=crop&q=80&w=400',
-    description: 'সতেজ ও সুগন্ধি কড়া লিকারের সেরা ব্লেন্ড চা পাতা।',
+    image: 'studio:SNACKS',
+    description: 'সতেজ ও সুগন্ধি কড়া লিকারের সেরা ব্লেন্ড চা পাতা।',
     stock: 90
   },
 
   // --- পানীয় (BEVERAGES) ---
   {
-    id: '6',
+    id: 'bev_cola',
     name: 'কোকা-কোলা (৫০০ মিলি)',
     price: 40,
     unit: 'বোতল',
     category: Category.BEVERAGES,
-    image: 'https://images.unsplash.com/photo-1622483767028-3f66f32aef97?auto=format&fit=crop&q=80&w=400',
-    description: 'ঠান্ডা রিফ্রেশিং পানীয়।',
+    image: 'studio:BEVERAGES',
+    description: 'ঠান্ডা রিফ্রেশিং পানীয়।',
     stock: 80
   },
   {
-    id: '6_2',
+    id: 'bev_sprite',
     name: 'স্প্রাইট (৫০০ মিলি)',
     price: 40,
     unit: 'বোতল',
     category: Category.BEVERAGES,
-    image: 'https://images.unsplash.com/photo-1625772291427-f3f7ca4ab321?auto=format&fit=crop&q=80&w=400',
-    description: 'লেমন স্বাদের দুর্দান্ত রিফ্রেশিং ও গ্যাসীয় পানীয়।',
+    image: 'studio:BEVERAGES',
+    description: 'লেমন স্বাদের দুর্দান্ত রিফ্রেশিং পানীয়।',
     stock: 75
   },
   {
-    id: '6_3',
+    id: 'bev_mango_juice',
     name: 'প্রাণ ফ্রুটো ম্যাঙ্গো জুস (১ লিটার)',
     price: 95,
     unit: 'বোতল',
     category: Category.BEVERAGES,
-    image: 'https://images.unsplash.com/photo-1546173159-315724a31696?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:BEVERAGES',
     description: 'পাকা আমের সুস্বাদু ও রিফ্রেশিং ফলের জুস।',
     stock: 50
   },
   {
-    id: '6_4',
+    id: 'bev_coffee',
     name: 'নেসকেফে ক্লাসিক কফি (৫০ গ্রাম)',
     price: 220,
     unit: 'জার',
     category: Category.BEVERAGES,
-    image: 'https://images.unsplash.com/photo-1514432324607-a09d9b4aefdd?auto=format&fit=crop&q=80&w=400',
-    description: 'সকালকে চাঙ্গা করতে চমৎকার সুগন্ধি ইনস্ট্যান্ট ব্ল্যাক কফি।',
+    image: 'studio:BEVERAGES',
+    description: 'সকালকে চাঙ্গা করতে সুগন্ধি ইনস্ট্যান্ট ব্ল্যাক কফি।',
     stock: 40
   },
   {
-    id: '6_5',
-    name: 'মাম মিনারেল ওয়াটার (২ লিটার)',
+    id: 'bev_water',
+    name: 'মাম মিনারেল ওয়াটার (২ লিটার)',
     price: 30,
     unit: 'বোতল',
     category: Category.BEVERAGES,
-    image: 'https://images.unsplash.com/photo-1608885898957-a599fb15ec35?auto=format&fit=crop&q=80&w=400',
-    description: 'শতভাগ বিশুদ্ধ ও নিরাপদ মিনারেল ওয়াটার।',
+    image: 'studio:BEVERAGES',
+    description: 'শতভাগ বিশুদ্ধ ও নিরাপদ মিনারেল ওয়াটার।',
     stock: 150
   },
 
   // --- গৃহস্থালি (HOUSEHOLD) ---
   {
-    id: '7_1',
+    id: 'home_wheel',
     name: 'হুইল ডিটারজেন্ট পাউডার (৫০০ গ্রাম)',
     price: 60,
     unit: 'প্যাকেট',
     category: Category.HOUSEHOLD,
-    image: 'https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&q=80&w=400',
-    description: 'কাপড় সহজে পরিষ্কার এবং উজ্জ্বল করার জন্য দারুণ ডিটারজেন্ট পাউডার।',
+    image: 'studio:HOUSEHOLD',
+    description: 'কাপড় সহজে পরিষ্কার ও উজ্জ্বল করার জন্য ডিটারজেন্ট।',
     stock: 100
   },
   {
-    id: '7_2',
-    name: 'ভিম লিকুইড ডিসওয়াশ (২৫০ মিলি)',
+    id: 'home_vim',
+    name: 'ভিম লিকুইড ডিশওয়াশ (২৫০ মিলি)',
     price: 70,
     unit: 'বোতল',
     category: Category.HOUSEHOLD,
-    image: 'https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&q=80&w=400',
-    description: 'লেবুর সুগন্ধযুক্ত শক্তিশালী থালাবাসন পরিষ্কার করার লিকুইড।',
+    image: 'studio:HOUSEHOLD',
+    description: 'লেবুর সুগন্ধযুক্ত শক্তিশালী ডিশওয়াশ লিকুইড।',
     stock: 85
   },
   {
-    id: '7_3',
-    name: 'লাইফবয় লাইফগার্ড সাবান (১০০ গ্রাম)',
+    id: 'home_soap',
+    name: 'লাইফবয় সাবান (১০০ গ্রাম)',
     price: 50,
     unit: 'পিস',
     category: Category.HOUSEHOLD,
-    image: 'https://images.unsplash.com/photo-1607006342411-1a90e5d160df?auto=format&fit=crop&q=80&w=400',
+    image: 'studio:HOUSEHOLD',
     description: 'জীবাণুমুক্ত ও সুরক্ষিত ত্বকের জন্য অ্যান্টিব্যাকটেরিয়াল সাবান।',
     stock: 120
   },
   {
-    id: '7_4',
-    name: 'হারপিক টয়লেট ক্লিনার (৭৫০ মিলি)',
+    id: 'home_harpic',
+    name: 'হারপিক টয়লেট ক্লিনার (৭৫০ মিলি)',
     price: 175,
     unit: 'বোতল',
     category: Category.HOUSEHOLD,
-    image: 'https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&q=80&w=400',
-    description: 'টয়লেটের দীর্ঘস্থায়ী পরিচ্ছন্নতা ও শতভাগ রোগজীবাণু ধ্বংসকারী।',
+    image: 'studio:HOUSEHOLD',
+    description: 'দীর্ঘস্থায়ী পরিচ্ছন্নতা ও রোগজীবাণু ধ্বংসকারী।',
     stock: 60
   },
   {
-    id: '7_5',
+    id: 'home_toothpaste',
     name: 'পেপসোডেন্ট টুথপেস্ট (২০০ গ্রাম)',
     price: 155,
     unit: 'প্যাকেট',
     category: Category.HOUSEHOLD,
-    image: 'https://images.unsplash.com/photo-1559599101-f09722fb4948?auto=format&fit=crop&q=80&w=400',
-    description: 'দাঁত মজবুত ও নিশ্বাস সতেজ রাখার জন্য সেরা টুথপেস্ট।',
+    image: 'studio:HOUSEHOLD',
+    description: 'দাঁত মজবুত ও নিশ্বাস সতেজ রাখার জন্য টুথপেস্ট।',
     stock: 70
   }
 ];
 
 export const INITIAL_SLIDES: Slide[] = [
   {
-    id: 's1',
-    image: 'https://images.unsplash.com/photo-1542838132-92c53300491e?auto=format&fit=crop&q=80&w=1200',
-    title: 'টাটকা ও সতেজ বাজার একদম ঘরের দরজায়!',
-    subtitle: 'বদলগাছীর সবচেয়ে বিশ্বস্ত অনলাইন গ্রোসরি শপ। ১ ঘণ্টার মধ্যে ডেলিভারি নিশ্চিত।',
-    buttonText: 'বাজার শুরু করুন'
+    id: 'slide_1',
+    image: heroFreshGrocery,
+    title: 'টাটকা ও সতেজ বাজার, একদম ঘরের দরজায়',
+    subtitle: 'বদলগাছীর বিশ্বস্ত অনলাইন গ্রোসরি শপ। অর্ডারের ১ ঘণ্টার মধ্যে দ্রুত হোম ডেলিভারি।',
+    buttonText: 'বাজার শুরু করুন',
+    sortOrder: 0
   },
   {
-    id: 's2',
-    image: 'https://images.unsplash.com/photo-1543083477-4f77cdaae6d2?auto=format&fit=crop&q=80&w=1200',
-    title: 'সাপ্তাহিক ধামাকা অফার!',
-    subtitle: 'চাল, ডাল এবং তেলের ওপর পান বিশেষ মূল্যছাড়। অফার সীমিত সময়ের জন্য।',
-    buttonText: 'অফার দেখুন'
+    id: 'slide_2',
+    image: heroOffersBundle,
+    title: 'সাপ্তাহিক প্যান্ট্রি সাশ্রয় অফার',
+    subtitle: 'বাছাইকৃত চাল, খাঁটি সরিষার তেল ও নিত্যপণ্যে বিশেষ মূল্যছাড়।',
+    buttonText: 'অফার দেখুন',
+    sortOrder: 1
   },
   {
-    id: 's3',
-    image: 'https://images.unsplash.com/photo-1488459716781-31db52582fe9?auto=format&fit=crop&q=80&w=1200',
-    title: 'সুস্থ থাকুন, নিরাপদ পণ্য কিনুন',
-    subtitle: 'আমরা দিচ্ছি ১০০% ভেজালমুক্ত পণ্যের নিশ্চয়তা। আপনার পরিবারের স্বাস্থ্য আমাদের অগ্রাধিকার।',
-    buttonText: 'আমাদের সম্পর্কে'
+    id: 'slide_3',
+    image: heroOrganicProduce,
+    title: 'সুস্থ থাকুন, ভেজালমুক্ত পণ্য কিনুন',
+    subtitle: 'সরাসরি স্থানীয় কৃষক ও বিশ্বস্ত সরবরাহকারীর কাছ থেকে সংগৃহীত।',
+    buttonText: 'আমাদের সম্পর্কে',
+    sortOrder: 2
   }
 ];
 
-export const INITIAL_COUPONS = [
+export const INITIAL_COUPONS: Coupon[] = [
   {
-    id: 'c1',
+    id: 'coupon_samsul50',
     code: 'SAMSUL50',
-    discountType: 'FIXED' as const,
+    discountType: 'FIXED',
     discountValue: 50,
     minOrderAmount: 500,
     isActive: true
   },
   {
-    id: 'c2',
+    id: 'coupon_welcome10',
     code: 'WELCOME10',
-    discountType: 'PERCENTAGE' as const,
+    discountType: 'PERCENTAGE',
     discountValue: 10,
     minOrderAmount: 300,
     isActive: true
   }
 ];
 
-export const INITIAL_REVIEWS = [
+export const INITIAL_REVIEWS: Review[] = [
   {
-    id: 'r1',
+    id: 'review_1',
     customerName: 'মোঃ রফিকুল ইসলাম',
     location: 'বদলগাছী সদর, নওগাঁ',
     rating: 5,
-    comment: 'অর্ডার দেওয়ার ৪৫ মিনিটের মধ্যে একদম তাজা শাক-সবজি ও চাল পেয়েছি। সামসুল ভাইয়ের সার্ভিসে আমি খুবই সন্তুষ্ট!',
-    date: '২০২৪-০৭-২০',
+    comment: 'অর্ডার দেওয়ার ৪৫ মিনিটের মধ্যে একদম তাজা শাক-সবজি ও মিনিকেট চাল পেয়েছি। সেবার মানে আমি খুবই সন্তুষ্ট।',
+    date: '2026-08-12',
     isApproved: true
   },
   {
-    id: 'r2',
+    id: 'review_2',
     customerName: 'মোছাঃ নাসরিন সুলতানা',
     location: 'উপরিগ্রাম, বদলগাছী',
     rating: 5,
-    comment: 'অনলাইনে এত সুন্দর ও নিখুঁত গ্রোসরি সার্ভিস নওগাঁয় সত্যিই অসাধারণ। খাঁটি সরিষার তেল ও চিনিগুঁড়া চাল দারুণ ছিল।',
-    date: '২০২৪-০৭-২২',
+    comment: 'বদলগাছীতে এত পরিচ্ছন্ন ও দ্রুত অনলাইন গ্রোসরি সার্ভিস সত্যিই অসাধারণ। খাঁটি সরিষার তেল ও চিনিগুঁড়া চাল দারুণ ছিল।',
+    date: '2026-08-18',
     isApproved: true
   },
   {
-    id: 'r3',
+    id: 'review_3',
     customerName: 'কামরুল হাসান',
     location: 'হাটশোভা, বদলগাছী',
     rating: 5,
-    comment: 'বাজারের চেয়ে দামে কম এবং বাসায় বসে নগদ টাকায় ক্যাশ অন ডেলিভারি দেওয়া যায়। কোনো ভেজাল নেই।',
-    date: '২০২৪-০৭-২৪',
+    comment: 'বাজারের সঠিক দামে বাসায় বসে ক্যাশ অন ডেলিভারিতে পণ্য পাওয়া যায়। কোনো বাড়তি ঝামেলা নেই।',
+    date: '2026-08-22',
     isApproved: true
   }
 ];
 
-export const INITIAL_STORE_CONFIG = {
+export const INITIAL_STORE_CONFIG: StoreConfig = {
   storeName: "সামসুল'স গ্রোসরি",
   phone: '০১৭০০-০০০০০০',
   whatsapp: '01700000000',
   address: 'বদলগাছী সদর বাজার, নওগাঁ',
   deliveryFee: 30,
   freeDeliveryMin: 1000,
-  announcementText: '⚡ ১০০০ টাকার উপরে কেনাকাটায় ফ্রি হোম ডেলিভারি! বদলগাছী সদরে ১ ঘণ্টার দ্রুততম সার্ভিস।',
+  announcementText: '১,০০০ টাকার বেশি কেনাকাটায় বদলগাছী সদরে ফ্রি হোম ডেলিভারি।',
   isAnnouncementActive: true
 };
-

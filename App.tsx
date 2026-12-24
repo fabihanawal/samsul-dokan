@@ -1,36 +1,140 @@
-
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { ShoppingCart, Store, Info, Phone, Search, Menu, X, Settings, CheckCircle, MapPin, AlertTriangle, ChevronRight, ChevronLeft, ArrowUpDown, Megaphone, Star, MessageSquare } from 'lucide-react';
-import { ViewType, Category, Product, CartItem, Order, Slide, Coupon, Review, StoreConfig } from './types';
-import { INITIAL_PRODUCTS, INITIAL_SLIDES, INITIAL_COUPONS, INITIAL_REVIEWS, INITIAL_STORE_CONFIG } from './data';
-import { supabase } from './supabase';
+import { onAuthStateChanged, type User as FirebaseUser } from 'firebase/auth';
+import {
+  ShoppingBag,
+  Search,
+  Menu,
+  X,
+  CheckCircle,
+  AlertTriangle,
+  Star,
+  Share2,
+  Copy,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  Truck,
+  ShieldCheck,
+  Clock,
+  Phone,
+  MapPin,
+  ArrowRight,
+  MessageCircle,
+  Loader2
+} from 'lucide-react';
+import confetti from 'canvas-confetti';
+import {
+  ViewType,
+  Category,
+  Product,
+  CartItem,
+  Order,
+  OrderItem,
+  Slide,
+  Coupon,
+  Review,
+  StoreConfig,
+  UserProfile
+} from './types';
+import {
+  INITIAL_PRODUCTS,
+  INITIAL_SLIDES,
+  INITIAL_COUPONS,
+  INITIAL_REVIEWS,
+  INITIAL_STORE_CONFIG
+} from './data';
+import {
+  auth,
+  testConnection,
+  checkIsAdminUser,
+  ensureUserProfile,
+  addUserAddress,
+  fetchProducts,
+  fetchSlides,
+  fetchActiveCoupons,
+  fetchApprovedReviews,
+  fetchStoreConfig,
+  fetchUserOrders,
+  createOrderDoc,
+  updateOrderStatusDoc,
+  createReviewDoc,
+  signOutUser
+} from './firebase';
 import AdminPanel from './components/AdminPanel';
 import CartSidebar from './components/CartSidebar';
 import ProductCard from './components/ProductCard';
-import confetti from 'canvas-confetti';
+import { ProductImage } from './components/ProductImage';
+import { AuthModal } from './components/AuthModal';
+import { UserProfileView } from './components/UserProfile';
+import { OrderHistory } from './components/OrderHistory';
 
-const Toast = ({ message, type, onClose }: { message: string, type: 'success' | 'error', onClose: () => void }) => (
-  <div className={`fixed bottom-24 left-1/2 -translate-x-1/2 z-[200] px-6 py-3 rounded-2xl shadow-2xl flex items-center gap-3 animate-fade-in ${type === 'success' ? 'bg-emerald-600 text-white' : 'bg-red-600 text-white'}`}>
-    {type === 'success' ? <CheckCircle size={20} /> : <AlertTriangle size={20} />}
-    <span className="font-bold">{message}</span>
-    <button onClick={onClose} className="ml-2 hover:opacity-70"><X size={16}/></button>
+const Toast = ({
+  message,
+  type,
+  onClose
+}: {
+  message: string;
+  type: 'success' | 'error';
+  onClose: () => void;
+}) => (
+  <div
+    className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[200] px-5 py-3 rounded-xl flex items-center gap-2.5 text-sm font-medium animate-fade-in shadow-lg ${
+      type === 'success' ? 'bg-[#141C18] text-white' : 'bg-red-700 text-white'
+    }`}
+  >
+    {type === 'success' ? (
+      <CheckCircle size={17} className="text-emerald-400 shrink-0" />
+    ) : (
+      <AlertTriangle size={17} className="shrink-0" />
+    )}
+    <span className="whitespace-nowrap">{message}</span>
+    <button onClick={onClose} className="ml-1 opacity-70 hover:opacity-100" aria-label="বন্ধ করুন">
+      <X size={15} />
+    </button>
   </div>
 );
 
 const App: React.FC = () => {
   const [view, setView] = useState<ViewType>('STORE');
-  const [products, setProducts] = useState<Product[]>([]);
-  const [slides, setSlides] = useState<Slide[]>([]);
-  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>(INITIAL_PRODUCTS);
+  const [slides, setSlides] = useState<Slide[]>(INITIAL_SLIDES);
   const [coupons, setCoupons] = useState<Coupon[]>(INITIAL_COUPONS);
   const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
   const [storeConfig, setStoreConfig] = useState<StoreConfig>(INITIAL_STORE_CONFIG);
+  const [userOrders, setUserOrders] = useState<Order[]>([]);
+  const [lastOrder, setLastOrder] = useState<Order | null>(null);
 
-  const [isLoading, setIsLoading] = useState(true);
-  const [dbError, setDbError] = useState<boolean>(false);
-  const [toast, setToast] = useState<{ message: string, type: 'success' | 'error' } | null>(null);
+  const [appliedCoupon, setAppliedCoupon] = useState<Coupon | null>(null);
+  const [showOffersOnly, setShowOffersOnly] = useState(false);
+  const [announcementDismissed, setAnnouncementDismissed] = useState(false);
 
-  const [cart, setCart] = useState<CartItem[]>([]);
+  const [authReady, setAuthReady] = useState(false);
+  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [isAuthOpen, setIsAuthOpen] = useState(false);
+  const [isLoadingStore, setIsLoadingStore] = useState(true);
+  const [isPlacingOrder, setIsPlacingOrder] = useState(false);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+
+  // Cart persisted in localStorage
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('sg_cart_v2');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('sg_cart_v2', JSON.stringify(cart));
+    } catch {
+      // ignore storage errors
+    }
+  }, [cart]);
+
   const [activeCategory, setActiveCategory] = useState<Category>(Category.ALL);
   const [searchQuery, setSearchQuery] = useState('');
   const [sortBy, setSortBy] = useState<'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC'>('DEFAULT');
@@ -38,509 +142,1315 @@ const App: React.FC = () => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [currentSlide, setCurrentSlide] = useState(0);
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
-  const [isCartBouncing, setIsCartBouncing] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Checkout form controlled states
+  const [checkoutName, setCheckoutName] = useState('');
+  const [checkoutPhone, setCheckoutPhone] = useState('');
+  const [checkoutAddress, setCheckoutAddress] = useState('');
+  const [checkoutNotes, setCheckoutNotes] = useState('');
+  const [saveAddressToProfile, setSaveAddressToProfile] = useState(true);
+
+  // Review form state
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewLocation, setReviewLocation] = useState('বদলগাছী, নওগাঁ');
+  const [reviewComment, setReviewComment] = useState('');
+  const [submittingReview, setSubmittingReview] = useState(false);
 
   const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 3200);
   }, []);
 
-  const fetchData = async () => {
+  // Startup connection check & public storefront fetch
+  const loadStorefrontData = useCallback(async () => {
     try {
-      const { data: prodData, error: prodError } = await supabase.from('products').select('*');
-      const { data: slideData } = await supabase.from('slides').select('*');
-      const { data: orderData } = await supabase.from('orders').select('*').order('date', { ascending: false });
+      const [prodData, slideData, couponData, reviewData, configData] = await Promise.all([
+        fetchProducts().catch(() => []),
+        fetchSlides().catch(() => []),
+        fetchActiveCoupons().catch(() => []),
+        fetchApprovedReviews().catch(() => []),
+        fetchStoreConfig().catch(() => null)
+      ]);
 
-      if (prodError?.code === '42P01') {
-        setDbError(true);
-        setView('SETUP_REQUIRED');
-        return;
-      }
-
-      setProducts(prodData && prodData.length > 0 ? prodData : INITIAL_PRODUCTS);
-      setSlides(slideData && slideData.length > 0 ? slideData : INITIAL_SLIDES);
-      setOrders(orderData || []);
-    } catch (error) {
-      console.error('Fetch error:', error);
+      setProducts(prodData.length > 0 ? prodData : INITIAL_PRODUCTS);
+      setSlides(slideData.length > 0 ? slideData : INITIAL_SLIDES);
+      setCoupons(couponData.length > 0 ? couponData : INITIAL_COUPONS);
+      setReviews(reviewData.length > 0 ? reviewData : INITIAL_REVIEWS);
+      if (configData) setStoreConfig(configData);
     } finally {
-      setIsLoading(false);
+      setIsLoadingStore(false);
     }
-  };
+  }, []);
 
-  // Run on mount
   useEffect(() => {
-    fetchData();
+    testConnection();
+    loadStorefrontData();
+  }, [loadStorefrontData]);
 
-    // Subscribe to changes globally
-    const channels = (supabase.channel('global-changes') as any)
-      .on('postgres_changes', { event: '*', table: 'orders' }, (payload: any) => {
-        if (payload.eventType === 'INSERT') {
-          setOrders(prev => [payload.new as Order, ...prev]);
-          showToast('নতুন একটি অর্ডার এসেছে!', 'success');
-        } else if (payload.eventType === 'UPDATE') {
-          setOrders(prev => prev.map(o => o.id === payload.new.id ? { ...o, ...payload.new } : o));
-        } else if (payload.eventType === 'DELETE') {
-          setOrders(prev => prev.filter(o => o.id !== payload.old.id));
+  // Firebase Auth Readiness Gate
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      setFirebaseUser(user);
+      if (user) {
+        try {
+          const [profile, adminFlag, orders] = await Promise.all([
+            ensureUserProfile(user),
+            checkIsAdminUser(user),
+            fetchUserOrders(user.uid).catch(() => [])
+          ]);
+          setCurrentUser(profile);
+          setIsAdmin(adminFlag);
+          setUserOrders(orders);
+          setCheckoutName((prev) => prev || profile.name);
+          setCheckoutPhone((prev) => prev || profile.phone);
+          const defaultAddr =
+            profile.addresses.find((a) => a.isDefault)?.address || profile.addresses[0]?.address;
+          if (defaultAddr) {
+            setCheckoutAddress((prev) => prev || defaultAddr);
+          }
+        } catch {
+          setIsAdmin(false);
         }
-      })
-      .on('postgres_changes', { event: '*', table: 'products' }, () => {
-        fetchData(); // Simple refresh for product changes
-      })
-      .subscribe();
+      } else {
+        setCurrentUser(null);
+        setIsAdmin(false);
+        setUserOrders([]);
+      }
+      setAuthReady(true);
+    });
+    return unsubscribe;
+  }, []);
 
-    return () => { supabase.removeChannel(channels); };
-  }, [showToast]);
+  // Deep-link product modal
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const productId = params.get('product');
+    if (productId && products.length > 0) {
+      const found = products.find((p) => p.id === productId);
+      if (found) setSelectedProduct(found);
+    }
+  }, [products]);
 
-  // Slideshow timer
+  // Gentle slideshow timer
   useEffect(() => {
     if (view === 'STORE' && slides.length > 1) {
       const timer = setInterval(() => {
-        setCurrentSlide(prev => (prev + 1) % slides.length);
-      }, 6000);
+        setCurrentSlide((prev) => (prev + 1) % slides.length);
+      }, 7000);
       return () => clearInterval(timer);
     }
   }, [view, slides.length]);
 
-  const addToCart = useCallback((product: Product) => {
-    if (product.stock !== undefined && product.stock <= 0) {
-      showToast('দুঃখিত, এই পণ্যটি এখন স্টকে নেই!', 'error');
-      return;
-    }
-
-    let limitReached = false;
-    setCart(prev => {
-      const existing = prev.find(item => item.product.id === product.id);
-      if (existing) {
-        if (product.stock !== undefined && existing.quantity >= product.stock) {
-          limitReached = true;
-          return prev;
-        }
-        return prev.map(item => item.product.id === product.id ? { ...item, quantity: item.quantity + 1 } : item);
+  const addToCart = useCallback(
+    (product: Product) => {
+      if (product.stock <= 0) {
+        showToast('দুঃখিত, এই পণ্যটি স্টকে নেই', 'error');
+        return;
       }
-      return [...prev, { product, quantity: 1 }];
+
+      let limitReached = false;
+      setCart((prev) => {
+        const existing = prev.find((i) => i.product.id === product.id);
+        if (existing) {
+          if (existing.quantity >= product.stock) {
+            limitReached = true;
+            return prev;
+          }
+          return prev.map((i) =>
+            i.product.id === product.id ? { ...i, quantity: i.quantity + 1 } : i
+          );
+        }
+        return [...prev, { product, quantity: 1 }];
+      });
+
+      if (limitReached) {
+        showToast('স্টকের চেয়ে বেশি যোগ করা সম্ভব নয়', 'error');
+        return;
+      }
+      showToast(`${product.name} ব্যাগে যোগ হয়েছে`);
+    },
+    [showToast]
+  );
+
+  const handleReorder = (items: OrderItem[]) => {
+    items.forEach((it) => {
+      const matching = products.find((p) => p.id === it.productId);
+      const productToAdd: Product = matching || {
+        id: it.productId,
+        name: it.name,
+        price: it.price,
+        unit: it.unit,
+        category: Category.ALL,
+        image: it.image,
+        description: '',
+        stock: 99
+      };
+      addToCart(productToAdd);
     });
+    setIsCartOpen(true);
+  };
 
-    if (limitReached) {
-      showToast('দুঃখিত, স্টকের চেয়ে বেশি পরিমাণ যোগ করা সম্ভব নয়!', 'error');
-      return;
-    }
-
-    setIsCartBouncing(true);
-    setTimeout(() => setIsCartBouncing(false), 500);
-    showToast(`${product.name} যোগ করা হয়েছে`);
-  }, [showToast]);
-
-  const cartTotal = useMemo(() => cart.reduce((sum, item) => sum + (item.product.price * item.quantity), 0), [cart]);
-
-  const filteredProducts = useMemo(() => {
-    const list = products.filter(p => {
-      const matchesCategory = activeCategory === Category.ALL || p.category === activeCategory;
-      const matchesSearch = p.name.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesSearch;
-    });
-
-    if (sortBy === 'PRICE_ASC') {
-      return [...list].sort((a, b) => a.price - b.price);
-    } else if (sortBy === 'PRICE_DESC') {
-      return [...list].sort((a, b) => b.price - a.price);
-    }
-    return list;
-  }, [products, activeCategory, searchQuery, sortBy]);
-
-  const placeOrder = async (customerData: { name: string, phone: string, address: string }) => {
-    const newOrder = {
-      customerName: customerData.name,
-      phone: customerData.phone,
-      address: customerData.address,
-      items: cart,
-      total: cartTotal,
-      status: 'Pending',
-      date: new Date().toISOString()
-    };
-
-    const { error } = await supabase.from('orders').insert([newOrder]);
-
-    if (error) {
-      showToast('অর্ডার দিতে ব্যর্থ হয়েছে। ইন্টারনেট চেক করুন।', 'error');
-    } else {
-      setCart([]);
-      setView('ORDER_SUCCESS');
-      confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+  const handleCancelOrder = async (orderId: string) => {
+    try {
+      await updateOrderStatusDoc(orderId, 'Cancelled');
+      setUserOrders((prev) =>
+        prev.map((o) => (o.id === orderId ? { ...o, status: 'Cancelled' } : o))
+      );
+      showToast('অর্ডার বাতিল করা হয়েছে');
+    } catch {
+      showToast('অর্ডার বাতিল করা যায়নি', 'error');
     }
   };
 
-  if (isLoading) {
+  const handleLogout = async () => {
+    await signOutUser();
+    setCurrentUser(null);
+    setIsAdmin(false);
+    setUserOrders([]);
+    showToast('লগআউট সম্পন্ন হয়েছে');
+    setView('STORE');
+  };
+
+  const cartSubtotal = useMemo(
+    () => cart.reduce((sum, item) => sum + item.product.price * item.quantity, 0),
+    [cart]
+  );
+
+  const discountAmount = useMemo(() => {
+    if (appliedCoupon && cartSubtotal >= appliedCoupon.minOrderAmount) {
+      return appliedCoupon.discountType === 'PERCENTAGE'
+        ? Math.round((cartSubtotal * appliedCoupon.discountValue) / 100)
+        : appliedCoupon.discountValue;
+    }
+    return 0;
+  }, [appliedCoupon, cartSubtotal]);
+
+  const actualDeliveryFee = useMemo(() => {
+    if (cartSubtotal === 0) return 0;
+    return cartSubtotal >= storeConfig.freeDeliveryMin ? 0 : storeConfig.deliveryFee;
+  }, [cartSubtotal, storeConfig]);
+
+  const cartTotal = Math.max(0, cartSubtotal - discountAmount + actualDeliveryFee);
+
+  const filteredProducts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    const list = products.filter((p) => {
+      const matchesCat = activeCategory === Category.ALL || p.category === activeCategory;
+      const matchesSearch = !q || p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q);
+      const matchesOffer = !showOffersOnly || Boolean(p.originalPrice && p.originalPrice > p.price);
+      return matchesCat && matchesSearch && matchesOffer;
+    });
+
+    if (sortBy === 'PRICE_ASC') return [...list].sort((a, b) => a.price - b.price);
+    if (sortBy === 'PRICE_DESC') return [...list].sort((a, b) => b.price - a.price);
+    return list;
+  }, [products, activeCategory, searchQuery, sortBy, showOffersOnly]);
+
+  const placeOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (cart.length === 0) {
+      showToast('আপনার ব্যাগ খালি', 'error');
+      return;
+    }
+    if (!firebaseUser || !currentUser) {
+      setIsAuthOpen(true);
+      showToast('অর্ডার করতে অনুগ্রহ করে লগইন করুন', 'error');
+      return;
+    }
+    if (checkoutAddress.trim().length < 5) {
+      showToast('পূর্ণাঙ্গ ডেলিভারি ঠিকানা লিখুন', 'error');
+      return;
+    }
+
+    setIsPlacingOrder(true);
+    try {
+      const orderItems: OrderItem[] = cart.map((i) => ({
+        productId: i.product.id,
+        name: i.product.name,
+        price: i.product.price,
+        unit: i.product.unit,
+        quantity: i.quantity,
+        image: i.product.image
+      }));
+
+      const created = await createOrderDoc({
+        userId: firebaseUser.uid,
+        customerName: checkoutName.trim(),
+        phone: checkoutPhone.trim(),
+        address: checkoutAddress.trim(),
+        notes: checkoutNotes.trim() || undefined,
+        items: orderItems,
+        subtotal: cartSubtotal,
+        discount: discountAmount,
+        deliveryFee: actualDeliveryFee,
+        total: cartTotal,
+        couponCode: appliedCoupon?.code
+      });
+
+      // Optionally save new address into user's /addresses subcollection
+      if (saveAddressToProfile) {
+        const exists = currentUser.addresses.some(
+          (a) => a.address.trim() === checkoutAddress.trim()
+        );
+        if (!exists) {
+          try {
+            const added = await addUserAddress(firebaseUser.uid, {
+              label: 'বাসা',
+              address: checkoutAddress.trim(),
+              isDefault: currentUser.addresses.length === 0
+            });
+            setCurrentUser({ ...currentUser, addresses: [...currentUser.addresses, added] });
+          } catch {
+            // non-blocking
+          }
+        }
+      }
+
+      setUserOrders((prev) => [created, ...prev]);
+      setLastOrder(created);
+      setCart([]);
+      setAppliedCoupon(null);
+      setCheckoutNotes('');
+      setView('ORDER_SUCCESS');
+      window.scrollTo(0, 0);
+      confetti({ particleCount: 90, spread: 60, origin: { y: 0.65 } });
+    } catch {
+      showToast('অর্ডার সম্পন্ন করতে সমস্যা হয়েছে', 'error');
+    } finally {
+      setIsPlacingOrder(false);
+    }
+  };
+
+  const handleSubmitCustomerReview = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!firebaseUser || !currentUser) {
+      setIsAuthOpen(true);
+      return;
+    }
+    if (reviewComment.trim().length < 5) {
+      showToast('কমপক্ষে ৫ অক্ষরের মতামত লিখুন', 'error');
+      return;
+    }
+    setSubmittingReview(true);
+    try {
+      await createReviewDoc(
+        {
+          customerName: currentUser.name,
+          location: reviewLocation.trim() || 'বদলগাছী, নওগাঁ',
+          rating: reviewRating,
+          comment: reviewComment.trim(),
+          isApproved: false
+        },
+        { asAdmin: false, uid: firebaseUser.uid }
+      );
+      setReviewComment('');
+      showToast('ধন্যবাদ! অ্যাডমিন অনুমোদনের পর আপনার মতামত প্রকাশিত হবে।');
+    } catch {
+      showToast('মতামত জমা দিতে সমস্যা হয়েছে', 'error');
+    } finally {
+      setSubmittingReview(false);
+    }
+  };
+
+  const activeSlide = slides[currentSlide] || slides[0];
+  const cartCount = cart.reduce((sum, i) => sum + i.quantity, 0);
+
+  if (isLoadingStore || !authReady) {
     return (
-      <div className="h-screen flex flex-col items-center justify-center bg-white">
-        <div className="w-12 h-12 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
-        <p className="mt-4 text-emerald-800 font-bold tracking-widest uppercase text-xs">Samsul's Grocery is Loading...</p>
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#F8F9F7]">
+        <Loader2 size={28} className="animate-spin text-[#0F5C3F]" />
+        <p className="mt-3 text-sm text-[#4B5751]">সামসুল'স গ্রোসরি লোড হচ্ছে...</p>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col font-sans bg-gray-50">
+    <div className="min-h-screen flex flex-col bg-[#F8F9F7] text-[#141C18]">
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
 
-      {storeConfig.isAnnouncementActive && storeConfig.announcementText && (
-        <div className="bg-emerald-900 text-emerald-100 px-4 py-2 text-center text-xs font-bold flex items-center justify-center gap-2 animate-fade-in border-b border-emerald-800">
-          <Megaphone size={14} className="text-emerald-400 shrink-0" />
-          <span>{storeConfig.announcementText}</span>
-        </div>
-      )}
-
-      <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b shadow-sm">
-        <div className="max-w-7xl mx-auto px-4 h-20 flex justify-between items-center gap-4">
-          <div className="flex items-center gap-3 cursor-pointer shrink-0" onClick={() => { setView('STORE'); window.scrollTo(0,0); }}>
-            <div className="bg-emerald-600 p-2.5 rounded-2xl text-white shadow-lg"><Store size={24} /></div>
-            <div className="hidden sm:block">
-              <h1 className="text-xl font-black text-emerald-900 leading-none">সামসুল'স গ্রোসরি</h1>
-              <p className="text-[10px] text-gray-400 font-bold flex items-center gap-1 uppercase tracking-tighter mt-1"><MapPin size={10}/> বদলগাছী, নওগাঁ</p>
-            </div>
-          </div>
-
-          {view === 'STORE' && (
-            <div className="hidden md:flex flex-grow max-w-xl relative">
-              <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400" size={18} />
-              <input 
-                type="text"
-                placeholder="কি খুঁজছেন?"
-                className="w-full bg-gray-100 border-2 border-transparent focus:border-emerald-500 focus:bg-white rounded-2xl py-3 pl-12 pr-4 outline-none transition-all font-medium text-sm"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-              />
-            </div>
-          )}
-
-          <div className="flex items-center gap-4">
-            <nav className="hidden lg:flex items-center gap-2">
-              <button onClick={() => {setView('STORE'); window.scrollTo(0,0);}} className={`px-4 py-2 rounded-xl font-bold transition-colors ${view === 'STORE' ? 'text-emerald-700 bg-emerald-50' : 'text-gray-500 hover:text-emerald-600'}`}>হোম</button>
-              <button onClick={() => {setView('ABOUT'); window.scrollTo(0,0);}} className={`px-4 py-2 rounded-xl font-bold transition-colors ${view === 'ABOUT' ? 'text-emerald-700 bg-emerald-50' : 'text-gray-500 hover:text-emerald-600'}`}>আমাদের সম্পর্কে</button>
-              <button onClick={() => {setView('ADMIN'); window.scrollTo(0,0);}} className={`px-4 py-2 rounded-xl font-bold transition-colors ${view === 'ADMIN' ? 'text-emerald-700 bg-emerald-50' : 'text-gray-500 hover:text-emerald-600'}`}>অ্যাডমিন</button>
-            </nav>
-            <button 
-              onClick={() => setIsCartOpen(true)} 
-              className={`relative p-3 bg-gray-100 hover:bg-emerald-50 rounded-2xl transition-all ${isCartBouncing ? 'scale-110 cart-bounce' : ''}`}
+      {/* Optional Slim Promotional Bar (<= 36px) */}
+      {storeConfig.isAnnouncementActive &&
+        storeConfig.announcementText &&
+        !announcementDismissed && (
+          <div className="bg-[#141C18] text-[#F1F3EF] px-4 h-9 flex items-center justify-center relative text-xs">
+            <span className="truncate max-w-[90%]">{storeConfig.announcementText}</span>
+            <button
+              onClick={() => setAnnouncementDismissed(true)}
+              className="absolute right-3 p-1 text-white/70 hover:text-white"
+              aria-label="ঘোষণা বন্ধ করুন"
             >
-              <ShoppingCart size={22} className="text-gray-700" />
-              {cart.length > 0 && <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-black w-5 h-5 flex items-center justify-center rounded-full border-2 border-white">{cart.length}</span>}
+              <X size={14} />
             </button>
-            <button className="lg:hidden p-2" onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}><Menu size={24} /></button>
+          </div>
+        )}
+
+      {/* Top Bar Contract: 3 clean single-line zones */}
+      <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E2E6E1]">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-8">
+          {/* Zone 1: Single-element brand wordmark */}
+          <button
+            type="button"
+            onClick={() => {
+              setView('STORE');
+              window.scrollTo(0, 0);
+            }}
+            className="font-display text-xl sm:text-2xl text-[#0F5C3F] whitespace-nowrap shrink-0 tracking-tight"
+          >
+            {storeConfig.storeName}
+          </button>
+
+          {/* Zone 2: Clean typographic nav links */}
+          <nav className="hidden lg:flex items-center gap-7 text-sm font-medium text-[#4B5751]">
+            <button
+              onClick={() => {
+                setView('STORE');
+                window.scrollTo(0, 0);
+              }}
+              className={`hover:text-[#141C18] transition-colors whitespace-nowrap shrink-0 pb-0.5 ${
+                view === 'STORE' ? 'text-[#0F5C3F] border-b border-[#0F5C3F]' : ''
+              }`}
+            >
+              হোম
+            </button>
+            <button
+              onClick={() => {
+                if (currentUser) {
+                  setView('MY_ORDERS');
+                  window.scrollTo(0, 0);
+                } else {
+                  setIsAuthOpen(true);
+                }
+              }}
+              className={`hover:text-[#141C18] transition-colors whitespace-nowrap shrink-0 pb-0.5 ${
+                view === 'MY_ORDERS' ? 'text-[#0F5C3F] border-b border-[#0F5C3F]' : ''
+              }`}
+            >
+              আমার অর্ডার
+            </button>
+            <button
+              onClick={() => {
+                setView('ABOUT');
+                window.scrollTo(0, 0);
+              }}
+              className={`hover:text-[#141C18] transition-colors whitespace-nowrap shrink-0 pb-0.5 ${
+                view === 'ABOUT' ? 'text-[#0F5C3F] border-b border-[#0F5C3F]' : ''
+              }`}
+            >
+              আমাদের সম্পর্কে
+            </button>
+            <button
+              onClick={() => {
+                setView('ADMIN');
+                window.scrollTo(0, 0);
+              }}
+              className={`hover:text-[#141C18] transition-colors whitespace-nowrap shrink-0 pb-0.5 ${
+                view === 'ADMIN' ? 'text-[#0F5C3F] border-b border-[#0F5C3F]' : ''
+              }`}
+            >
+              অ্যাডমিন
+            </button>
+            <button
+              onClick={() => {
+                if (currentUser) {
+                  setView('PROFILE');
+                  window.scrollTo(0, 0);
+                } else {
+                  setIsAuthOpen(true);
+                }
+              }}
+              className={`hover:text-[#141C18] transition-colors whitespace-nowrap shrink-0 pb-0.5 ${
+                view === 'PROFILE' ? 'text-[#0F5C3F] border-b border-[#0F5C3F]' : ''
+              }`}
+            >
+              {currentUser ? 'অ্যাকাউন্ট' : 'লগইন'}
+            </button>
+          </nav>
+
+          {/* Zone 3: Primary Bag Action (+ mobile menu toggle) */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={() => setIsCartOpen(true)}
+              className="h-10 px-4 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <ShoppingBag size={16} />
+              <span className="tabular-nums">ব্যাগ ({cartCount})</span>
+            </button>
+            <button
+              className="lg:hidden p-2 text-[#141C18] hover:bg-[#F1F3EF] rounded-lg"
+              onClick={() => setIsMobileMenuOpen(true)}
+              aria-label="মেনু"
+            >
+              <Menu size={22} />
+            </button>
           </div>
         </div>
       </header>
 
+      {/* Mobile Drawer */}
       {isMobileMenuOpen && (
-        <div className="lg:hidden fixed inset-0 z-[60] bg-white p-6 animate-fade-in flex flex-col">
-          <div className="flex justify-end mb-8"><button onClick={() => setIsMobileMenuOpen(false)}><X size={32}/></button></div>
-          <nav className="flex flex-col gap-4">
-            <button onClick={() => {setView('STORE'); setIsMobileMenuOpen(false); window.scrollTo(0,0);}} className="text-2xl font-black text-emerald-900 border-b pb-4 text-left">হোম পেজ</button>
-            <button onClick={() => {setView('ADMIN'); setIsMobileMenuOpen(false); window.scrollTo(0,0);}} className="text-2xl font-black text-emerald-900 border-b pb-4 text-left">অ্যাডমিন প্যানেল</button>
-            <button onClick={() => {setView('ABOUT'); setIsMobileMenuOpen(false); window.scrollTo(0,0);}} className="text-2xl font-black text-emerald-900 border-b pb-4 text-left">আমাদের সম্পর্কে</button>
-          </nav>
+        <div className="lg:hidden fixed inset-0 z-[70] bg-white p-6 flex flex-col justify-between animate-fade-in">
+          <div>
+            <div className="flex items-center justify-between pb-5 border-b border-[#E2E6E1]">
+              <span className="font-display text-xl text-[#0F5C3F]">{storeConfig.storeName}</span>
+              <button onClick={() => setIsMobileMenuOpen(false)} aria-label="বন্ধ করুন">
+                <X size={24} />
+              </button>
+            </div>
+            <nav className="flex flex-col divide-y divide-[#E2E6E1] mt-2 text-base font-medium">
+              <button
+                onClick={() => {
+                  setView('STORE');
+                  setIsMobileMenuOpen(false);
+                }}
+                className="py-4 text-left"
+              >
+                হোম
+              </button>
+              <button
+                onClick={() => {
+                  if (currentUser) setView('MY_ORDERS');
+                  else setIsAuthOpen(true);
+                  setIsMobileMenuOpen(false);
+                }}
+                className="py-4 text-left"
+              >
+                আমার অর্ডার
+              </button>
+              <button
+                onClick={() => {
+                  if (currentUser) setView('PROFILE');
+                  else setIsAuthOpen(true);
+                  setIsMobileMenuOpen(false);
+                }}
+                className="py-4 text-left"
+              >
+                {currentUser ? `${currentUser.name} (প্রোফাইল)` : 'লগইন করুন'}
+              </button>
+              <button
+                onClick={() => {
+                  setView('ABOUT');
+                  setIsMobileMenuOpen(false);
+                }}
+                className="py-4 text-left"
+              >
+                আমাদের সম্পর্কে
+              </button>
+              <button
+                onClick={() => {
+                  setView('ADMIN');
+                  setIsMobileMenuOpen(false);
+                }}
+                className="py-4 text-left"
+              >
+                অ্যাডমিন প্যানেল
+              </button>
+            </nav>
+          </div>
+          {currentUser && (
+            <button
+              onClick={() => {
+                handleLogout();
+                setIsMobileMenuOpen(false);
+              }}
+              className="h-11 rounded-lg border border-red-200 text-red-700 font-semibold text-sm"
+            >
+              লগআউট
+            </button>
+          )}
         </div>
       )}
 
-      <main className="flex-grow">
+      <main className="flex-1">
         {view === 'STORE' && (
           <div className="animate-fade-in">
-            <div className="max-w-7xl mx-auto px-4 py-6">
-              {/* Slideshow */}
-              {slides.length > 0 && (
-                <div className="relative rounded-[2.5rem] overflow-hidden mb-8 h-[250px] md:h-[500px] shadow-xl bg-emerald-900 group">
-                  {slides.map((slide, index) => (
-                    <div 
-                      key={slide.id} 
-                      className={`absolute inset-0 transition-all duration-1000 transform ${index === currentSlide ? 'opacity-100 scale-100' : 'opacity-0 scale-105 pointer-events-none'}`}
-                    >
-                      <img src={slide.image} className="w-full h-full object-cover opacity-40" alt={slide.title} />
-                      <div className="absolute inset-0 flex flex-col justify-center px-8 md:px-20">
-                        <h2 className="text-2xl md:text-6xl font-black text-white mb-4 max-w-2xl leading-tight">{slide.title}</h2>
-                        <p className="text-emerald-100 mb-8 text-sm md:text-xl max-w-md font-medium">{slide.subtitle}</p>
-                        <button 
-                          onClick={() => document.getElementById('products')?.scrollIntoView({behavior:'smooth'})} 
-                          className="bg-white text-emerald-900 px-10 py-4 rounded-2xl font-black w-fit shadow-xl hover:scale-105 transition-transform"
+            {/* Section 1: Storefront Hero */}
+            {activeSlide && (
+              <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
+                <div className="relative rounded-3xl overflow-hidden border border-[#E2E6E1] bg-[#141C18] min-h-[340px] sm:min-h-[460px] flex items-end">
+                  <img
+                    src={activeSlide.image}
+                    alt={activeSlide.title}
+                    referrerPolicy="no-referrer"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/10" />
+
+                  <div className="relative z-10 w-full p-6 sm:p-12 lg:p-16 flex flex-col md:flex-row md:items-end justify-between gap-6">
+                    <div className="max-w-2xl">
+                      <p className="text-xs sm:text-sm text-emerald-200 font-medium mb-2.5">
+                        {storeConfig.address} · ১ ঘণ্টায় ডেলিভারি
+                      </p>
+                      <h1 className="font-display text-3xl sm:text-5xl text-white leading-[1.18] [text-wrap:balance]">
+                        {activeSlide.title}
+                      </h1>
+                      <p className="text-sm sm:text-base text-white/85 mt-3.5 max-w-xl leading-relaxed">
+                        {activeSlide.subtitle}
+                      </p>
+                      <div className="mt-6 flex flex-wrap items-center gap-3">
+                        <button
+                          onClick={() =>
+                            document
+                              .getElementById('catalog')
+                              ?.scrollIntoView({ behavior: 'smooth' })
+                          }
+                          className="h-11 px-6 bg-white hover:bg-[#F1F3EF] text-[#141C18] rounded-xl text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap"
                         >
-                          {slide.buttonText}
+                          <span>{activeSlide.buttonText}</span>
+                          <ArrowRight size={16} />
                         </button>
                       </div>
                     </div>
-                  ))}
-                  
-                  {/* Indicators */}
-                  <div className="absolute bottom-6 left-1/2 -translate-x-1/2 flex gap-2">
-                    {slides.map((_, idx) => (
-                      <button 
-                        key={idx} 
-                        onClick={() => setCurrentSlide(idx)}
-                        className={`h-2 rounded-full transition-all ${idx === currentSlide ? 'w-8 bg-white' : 'w-2 bg-white/40'}`}
-                      />
-                    ))}
+
+                    {slides.length > 1 && (
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          onClick={() =>
+                            setCurrentSlide((prev) => (prev - 1 + slides.length) % slides.length)
+                          }
+                          className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors"
+                          aria-label="পূর্ববর্তী"
+                        >
+                          <ChevronLeft size={18} />
+                        </button>
+                        <button
+                          onClick={() => setCurrentSlide((prev) => (prev + 1) % slides.length)}
+                          className="w-10 h-10 rounded-full bg-white/15 hover:bg-white/25 text-white flex items-center justify-center backdrop-blur-sm transition-colors"
+                          aria-label="পরবর্তী"
+                        >
+                          <ChevronRight size={18} />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
-              )}
 
-              {/* Mobile Search Bar */}
-              <div className="md:hidden relative mb-6">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400">
-                  <Search size={18} />
-                </span>
-                <input 
-                  type="text"
-                  placeholder="কি খুঁজছেন?"
-                  className="w-full bg-white border border-gray-200 focus:border-emerald-500 rounded-2xl py-3.5 pl-12 pr-4 outline-none transition-all font-medium text-sm shadow-sm"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                />
+                {/* Full-width quiet service strip below hero */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-8 py-6 mt-2 border-b border-[#E2E6E1] text-sm">
+                  <div className="flex items-center gap-3">
+                    <Clock size={18} className="text-[#0F5C3F] shrink-0" />
+                    <div>
+                      <p className="font-semibold text-[#141C18]">১ ঘণ্টায় হোম ডেলিভারি</p>
+                      <p className="text-xs text-[#6C7771]">বদলগাছী সদরের ভেতরে দ্রুত সেবা</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <ShieldCheck size={18} className="text-[#0F5C3F] shrink-0" />
+                    <div>
+                      <p className="font-semibold text-[#141C18]">ক্যাশ অন ডেলিভারি</p>
+                      <p className="text-xs text-[#6C7771]">পণ্য বুঝে পেয়ে মূল্য পরিশোধ</p>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <Truck size={18} className="text-[#0F5C3F] shrink-0" />
+                    <div>
+                      <p className="font-semibold text-[#141C18]">
+                        ৳{storeConfig.freeDeliveryMin}+ অর্ডারে ফ্রি ডেলিভারি
+                      </p>
+                      <p className="text-xs text-[#6C7771]">সাধারণ চার্জ মাত্র ৳{storeConfig.deliveryFee}</p>
+                    </div>
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Section 2: Featured & Filterable Product Catalog */}
+            <section id="catalog" className="max-w-7xl mx-auto px-4 sm:px-6 py-12 space-y-6">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                  <h2 className="font-display text-3xl text-[#141C18]">নিত্যপ্রয়োজনীয় পণ্যসমূহ</h2>
+                  <p className="text-sm text-[#6C7771] mt-1 tabular-nums">
+                    {filteredProducts.length}টি পণ্য প্রদর্শিত হচ্ছে
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 w-full md:w-auto">
+                  <div className="relative flex-1 sm:w-64">
+                    <Search
+                      size={16}
+                      className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#6C7771]"
+                    />
+                    <input
+                      type="text"
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      placeholder="পণ্য খুঁজুন..."
+                      className="w-full h-10 pl-10 pr-3 bg-white border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                    />
+                  </div>
+                  <select
+                    value={sortBy}
+                    onChange={(e) =>
+                      setSortBy(e.target.value as 'DEFAULT' | 'PRICE_ASC' | 'PRICE_DESC')
+                    }
+                    className="h-10 px-3 bg-white border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm text-[#141C18] outline-none"
+                    aria-label="দাম অনুযায়ী সাজান"
+                  >
+                    <option value="DEFAULT">সাজানো: ডিফল্ট</option>
+                    <option value="PRICE_ASC">দাম: কম থেকে বেশি</option>
+                    <option value="PRICE_DESC">দাম: বেশি থেকে কম</option>
+                  </select>
+                </div>
               </div>
 
-              <div className="flex gap-3 overflow-x-auto no-scrollbar pb-6 sticky top-20 bg-gray-50/80 backdrop-blur-sm z-30 pt-2 mb-2">
-                {Object.values(Category).map(cat => (
-                  <button 
-                    key={cat} 
-                    onClick={() => setActiveCategory(cat)} 
-                    className={`px-6 py-2.5 rounded-xl font-bold whitespace-nowrap border-2 transition-all ${activeCategory === cat ? 'bg-emerald-600 border-emerald-600 text-white shadow-lg' : 'bg-white border-gray-100 text-gray-500 hover:border-emerald-200'}`}
+              {/* Clean Segmented Category Filter Bar */}
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1">
+                <button
+                  onClick={() => {
+                    setShowOffersOnly(!showOffersOnly);
+                    if (!showOffersOnly) setActiveCategory(Category.ALL);
+                  }}
+                  className={`h-9 px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                    showOffersOnly
+                      ? 'bg-[#141C18] text-white'
+                      : 'bg-white border border-[#E2E6E1] text-[#141C18] hover:border-[#0F5C3F]'
+                  }`}
+                >
+                  বিশেষ অফার
+                </button>
+                {Object.values(Category).map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => {
+                      setActiveCategory(cat);
+                      setShowOffersOnly(false);
+                    }}
+                    className={`h-9 px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap shrink-0 ${
+                      activeCategory === cat && !showOffersOnly
+                        ? 'bg-[#0F5C3F] text-white'
+                        : 'bg-white border border-[#E2E6E1] text-[#4B5751] hover:text-[#141C18]'
+                    }`}
                   >
                     {cat}
                   </button>
                 ))}
               </div>
 
-              {/* Filter and Sort Bar */}
-              <div className="bg-white p-4 md:p-5 rounded-3xl border border-gray-100 shadow-sm flex flex-col sm:flex-row gap-4 items-center justify-between mb-6">
-                <div className="text-sm font-bold text-gray-500 flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 bg-emerald-500 rounded-full animate-pulse"></span>
-                  মোট {filteredProducts.length}টি পণ্য রয়েছে
+              {filteredProducts.length === 0 ? (
+                <div className="py-20 text-center bg-white border border-[#E2E6E1] rounded-2xl">
+                  <Search size={32} className="mx-auto text-[#6C7771] mb-3" />
+                  <p className="text-base font-medium text-[#141C18]">কোনো পণ্য পাওয়া যায়নি</p>
+                  <button
+                    onClick={() => {
+                      setSearchQuery('');
+                      setActiveCategory(Category.ALL);
+                      setShowOffersOnly(false);
+                    }}
+                    className="mt-3 text-sm font-semibold text-[#0F5C3F] hover:underline"
+                  >
+                    সব পণ্য দেখুন
+                  </button>
                 </div>
-                <div className="flex flex-wrap items-center gap-2.5 w-full sm:w-auto justify-end">
-                  <span className="text-xs font-black text-gray-400 uppercase tracking-wider flex items-center gap-1.5 mr-1">
-                    <ArrowUpDown size={14} className="text-emerald-600" /> দাম অনুযায়ী সাজান:
-                  </span>
-                  <div className="flex gap-1.5 overflow-x-auto no-scrollbar w-full sm:w-auto">
-                    <button
-                      onClick={() => setSortBy('DEFAULT')}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'DEFAULT' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
-                    >
-                      ডিফল্ট
-                    </button>
-                    <button
-                      onClick={() => setSortBy('PRICE_ASC')}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'PRICE_ASC' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
-                    >
-                      কম থেকে বেশি
-                    </button>
-                    <button
-                      onClick={() => setSortBy('PRICE_DESC')}
-                      className={`px-3.5 py-2 rounded-xl text-xs font-bold border transition-all whitespace-nowrap ${sortBy === 'PRICE_DESC' ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm' : 'bg-gray-50 border-gray-100 text-gray-500 hover:bg-gray-100'}`}
-                    >
-                      বেশি থেকে কম
-                    </button>
-                  </div>
+              ) : (
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-6">
+                  {filteredProducts.map((p) => (
+                    <ProductCard
+                      key={p.id}
+                      product={p}
+                      onAddToCart={addToCart}
+                      onQuickView={() => setSelectedProduct(p)}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Section 3: Customer Reviews + Submit Review */}
+            <section className="max-w-7xl mx-auto px-4 sm:px-6 py-12 border-t border-[#E2E6E1] space-y-10">
+              <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+                <div>
+                  <p className="text-xs font-semibold text-[#0F5C3F] mb-1">গ্রাহকদের অভিজ্ঞতা</p>
+                  <h2 className="font-display text-3xl text-[#141C18]">
+                    স্থানীয় গ্রাহকদের মতামত
+                  </h2>
                 </div>
               </div>
 
-              <div id="products" className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-4 md:gap-6">
-                {filteredProducts.map(p => (
-                  <ProductCard key={p.id} product={p} onAddToCart={addToCart} onQuickView={() => setSelectedProduct(p)} />
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+                {reviews.slice(0, 6).map((r) => (
+                  <article
+                    key={r.id}
+                    className="bg-white border border-[#E2E6E1] rounded-2xl p-6 flex flex-col justify-between gap-5"
+                  >
+                    <div className="space-y-3">
+                      <div className="flex text-amber-600 gap-0.5">
+                        {[...Array(Math.min(5, Math.max(1, r.rating)))].map((_, i) => (
+                          <Star key={i} size={14} fill="currentColor" />
+                        ))}
+                      </div>
+                      <p className="text-sm text-[#141C18] leading-relaxed">“{r.comment}”</p>
+                    </div>
+                    <div className="pt-4 border-t border-[#F1F3EF]">
+                      <p className="text-sm font-semibold text-[#141C18]">{r.customerName}</p>
+                      <p className="text-xs text-[#6C7771]">{r.location}</p>
+                    </div>
+                  </article>
                 ))}
               </div>
-              
-              {filteredProducts.length === 0 && (
-                <div className="py-20 text-center flex flex-col items-center">
-                  <div className="bg-gray-100 p-6 rounded-full mb-4 text-gray-300"><Search size={48}/></div>
-                  <p className="text-gray-500 font-bold">দুঃখিত, কোনো পণ্য পাওয়া যায়নি!</p>
-                </div>
-              )}
 
-              {/* Customer Reviews Section */}
-              {reviews.length > 0 && (
-                <div className="mt-20 pt-12 border-t border-gray-200">
-                  <div className="text-center mb-10">
-                    <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest bg-emerald-50 px-4 py-1.5 rounded-full inline-block mb-3">গ্রাহকদের মন্তব্য</span>
-                    <h3 className="text-3xl font-black text-emerald-950">আমাদের সন্তুষ্ট গ্রাহকদের মতামত</h3>
-                    <p className="text-gray-500 text-sm font-medium mt-2">বদলগাছীর বাসিন্দারা কেন সামসুল'স গ্রোসরি পছন্দ করেন</p>
+              {/* Clean Review Submission Strip */}
+              <div className="bg-white border border-[#E2E6E1] rounded-2xl p-6 sm:p-8">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                  <div className="max-w-md">
+                    <h3 className="font-display text-xl text-[#141C18]">আপনার অভিজ্ঞতা শেয়ার করুন</h3>
+                    <p className="text-sm text-[#4B5751] mt-1">
+                      আমাদের সেবা ও পণ্যের মান সম্পর্কে আপনার মতামত জানান।
+                    </p>
                   </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-                    {reviews.map(r => (
-                      <div key={r.id} className="bg-white p-8 rounded-[2rem] border border-gray-100 shadow-sm hover:shadow-md transition-all flex flex-col justify-between">
-                        <div>
-                          <div className="flex text-amber-400 mb-4">
-                            {[...Array(r.rating)].map((_, i) => <Star key={i} size={16} fill="currentColor" />)}
-                          </div>
-                          <p className="text-gray-700 font-medium text-sm leading-relaxed mb-6 italic">"{r.comment}"</p>
-                        </div>
-                        <div className="flex items-center gap-3 pt-4 border-t border-gray-50">
-                          <div className="w-10 h-10 rounded-full bg-emerald-100 text-emerald-800 font-black flex items-center justify-center text-sm">
-                            {r.customerName.charAt(0)}
-                          </div>
-                          <div>
-                            <h4 className="font-bold text-gray-900 text-sm">{r.customerName}</h4>
-                            <p className="text-xs text-gray-400 font-medium">{r.location}</p>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+
+                  {!currentUser ? (
+                    <button
+                      onClick={() => setIsAuthOpen(true)}
+                      className="h-10 px-5 bg-[#141C18] hover:bg-[#0F5C3F] text-white rounded-lg text-sm font-semibold transition-colors whitespace-nowrap self-start lg:self-center"
+                    >
+                      মতামত দিতে লগইন করুন
+                    </button>
+                  ) : (
+                    <form
+                      onSubmit={handleSubmitCustomerReview}
+                      className="flex-1 grid grid-cols-1 sm:grid-cols-12 gap-3"
+                    >
+                      <select
+                        value={reviewRating}
+                        onChange={(e) => setReviewRating(Number(e.target.value))}
+                        className="sm:col-span-2 h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none"
+                      >
+                        <option value={5}>৫ স্টার</option>
+                        <option value={4}>৪ স্টার</option>
+                        <option value={3}>৩ স্টার</option>
+                      </select>
+                      <input
+                        maxLength={100}
+                        value={reviewLocation}
+                        onChange={(e) => setReviewLocation(e.target.value)}
+                        placeholder="আপনার এলাকা"
+                        className="sm:col-span-3 h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none"
+                      />
+                      <input
+                        required
+                        minLength={5}
+                        maxLength={500}
+                        value={reviewComment}
+                        onChange={(e) => setReviewComment(e.target.value)}
+                        placeholder="আপনার মতামত লিখুন..."
+                        className="sm:col-span-5 h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={submittingReview}
+                        className="sm:col-span-2 h-10 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-sm font-semibold transition-colors whitespace-nowrap disabled:opacity-60"
+                      >
+                        {submittingReview ? 'পাঠানো হচ্ছে...' : 'জমা দিন'}
+                      </button>
+                    </form>
+                  )}
                 </div>
-              )}
-            </div>
+              </div>
+            </section>
           </div>
         )}
 
         {view === 'CHECKOUT' && (
-          <div className="max-w-xl mx-auto py-16 px-4 animate-fade-in">
-            <h2 className="text-3xl font-black mb-8 text-emerald-900">ডেলিভারি তথ্য দিন</h2>
-            <form onSubmit={(e) => { e.preventDefault(); const fd = new FormData(e.currentTarget); placeOrder({ name: fd.get('name') as string, phone: fd.get('phone') as string, address: fd.get('address') as string }); }} className="bg-white p-8 rounded-[2rem] shadow-xl space-y-5">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-400 uppercase ml-2">আপনার নাম</label>
-                <input name="name" required className="w-full p-4 bg-gray-50 border-2 border-transparent focus:border-emerald-500 rounded-xl font-bold outline-none transition-all" placeholder="যেমন: সামসুল হক" />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-400 uppercase ml-2">মোবাইল নম্বর</label>
-                <input name="phone" required type="tel" className="w-full p-4 bg-gray-50 border-2 border-transparent focus:border-emerald-500 rounded-xl font-bold outline-none transition-all" placeholder="যেমন: ০১৭০০০০০০০০" />
-              </div>
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-gray-400 uppercase ml-2">ডেলিভারি ঠিকানা</label>
-                <textarea name="address" required className="w-full p-4 bg-gray-50 border-2 border-transparent focus:border-emerald-500 rounded-xl font-bold outline-none transition-all" placeholder="আপনার গ্রাম ও বাড়ির ঠিকানা" rows={3}></textarea>
-              </div>
-              <div className="pt-4 border-t flex justify-between items-center">
-                <div className="flex flex-col">
-                  <span className="text-xs font-bold text-gray-400 uppercase">মোট প্রদেয়</span>
-                  <span className="text-2xl font-black text-emerald-800">৳ {cartTotal}</span>
+          <div className="max-w-5xl mx-auto py-10 px-4 sm:px-6 animate-fade-in">
+            <button
+              onClick={() => setView('STORE')}
+              className="text-sm font-medium text-[#4B5751] hover:text-[#0F5C3F] mb-6 inline-flex items-center gap-1.5"
+            >
+              <ChevronLeft size={16} /> কেনাকাটায় ফিরে যান
+            </button>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+              <div className="lg:col-span-7 bg-white border border-[#E2E6E1] rounded-2xl p-6 sm:p-8 space-y-6">
+                <div>
+                  <h2 className="font-display text-2xl sm:text-3xl text-[#141C18]">
+                    ডেলিভারি তথ্য
+                  </h2>
+                  <p className="text-sm text-[#6C7771] mt-1">
+                    ক্যাশ অন ডেলিভারি · বদলগাছী সদরে ১ ঘণ্টায় পৌঁছে যাবে
+                  </p>
                 </div>
-                <button type="submit" className="bg-emerald-600 text-white px-10 py-4 rounded-xl font-black shadow-xl hover:bg-emerald-700 transition-all active:scale-95">অর্ডার করুন</button>
+
+                {!currentUser && (
+                  <div className="p-4 rounded-xl bg-[#EBF4F0] border border-[#CBE2D6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <p className="text-sm text-[#141C18]">
+                      অর্ডার নিশ্চিত করতে ও ট্র্যাকিং পেতে Google দিয়ে লগইন করুন।
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setIsAuthOpen(true)}
+                      className="h-9 px-4 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
+                    >
+                      লগইন করুন
+                    </button>
+                  </div>
+                )}
+
+                <form onSubmit={placeOrder} className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                        আপনার নাম *
+                      </label>
+                      <input
+                        required
+                        maxLength={100}
+                        value={checkoutName}
+                        onChange={(e) => setCheckoutName(e.target.value)}
+                        placeholder="যেমন: মোঃ রাশেদুল ইসলাম"
+                        className="w-full h-11 px-3.5 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                        মোবাইল নম্বর *
+                      </label>
+                      <input
+                        required
+                        type="tel"
+                        minLength={10}
+                        maxLength={20}
+                        value={checkoutPhone}
+                        onChange={(e) => setCheckoutPhone(e.target.value)}
+                        placeholder="017XXXXXXXX"
+                        className="w-full h-11 px-3.5 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm font-mono-tabular outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  {currentUser && currentUser.addresses.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-medium text-[#4B5751]">সংরক্ষিত ঠিকানা বেছে নিন</p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {currentUser.addresses.map((addr) => (
+                          <button
+                            key={addr.id}
+                            type="button"
+                            onClick={() => setCheckoutAddress(addr.address)}
+                            className={`p-3 rounded-lg border text-left text-xs transition-colors ${
+                              checkoutAddress === addr.address
+                                ? 'border-[#0F5C3F] bg-[#EBF4F0]/50'
+                                : 'border-[#E2E6E1] bg-white hover:border-[#0F5C3F]/50'
+                            }`}
+                          >
+                            <span className="font-semibold text-[#141C18] block">
+                              {addr.label}
+                            </span>
+                            <span className="text-[#4B5751] line-clamp-1 mt-0.5">
+                              {addr.address}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                      পূর্ণাঙ্গ ডেলিভারি ঠিকানা *
+                    </label>
+                    <textarea
+                      required
+                      rows={3}
+                      minLength={5}
+                      maxLength={300}
+                      value={checkoutAddress}
+                      onChange={(e) => setCheckoutAddress(e.target.value)}
+                      placeholder="গ্রাম/মহল্লা, বাড়ি নং, বদলগাছী সদর, নওগাঁ"
+                      className="w-full p-3.5 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                      অতিরিক্ত নির্দেশনা (ঐচ্ছিক)
+                    </label>
+                    <input
+                      maxLength={300}
+                      value={checkoutNotes}
+                      onChange={(e) => setCheckoutNotes(e.target.value)}
+                      placeholder="যেমন: সন্ধ্যার আগে ডেলিভারি করলে ভালো হয়"
+                      className="w-full h-11 px-3.5 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                    />
+                  </div>
+
+                  {currentUser && (
+                    <label className="flex items-center gap-2 text-xs text-[#4B5751] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={saveAddressToProfile}
+                        onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                        className="w-4 h-4 accent-[#0F5C3F]"
+                      />
+                      <span>এই ঠিকানাটি ভবিষ্যতের জন্য প্রোফাইলে সংরক্ষণ করুন</span>
+                    </label>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={isPlacingOrder || cart.length === 0}
+                    className="w-full h-12 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl font-semibold text-sm flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+                  >
+                    {isPlacingOrder && <Loader2 size={16} className="animate-spin" />}
+                    <span className="tabular-nums">অর্ডার কনফার্ম করুন · ৳{cartTotal}</span>
+                  </button>
+                </form>
               </div>
-            </form>
+
+              {/* Sticky Order Summary */}
+              <aside className="lg:col-span-5 bg-white border border-[#E2E6E1] rounded-2xl p-6 space-y-5 lg:sticky lg:top-24">
+                <div className="flex items-center justify-between pb-3 border-b border-[#E2E6E1]">
+                  <h3 className="font-display text-xl text-[#141C18]">অর্ডার বিবরণ</h3>
+                  <span className="text-xs text-[#6C7771] tabular-nums">{cart.length}টি আইটেম</span>
+                </div>
+
+                <div className="space-y-3 max-h-64 overflow-y-auto no-scrollbar">
+                  {cart.map((item) => (
+                    <div key={item.product.id} className="flex items-center justify-between gap-3 text-sm">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-lg overflow-hidden border border-[#E2E6E1] shrink-0">
+                          <ProductImage
+                            src={item.product.image}
+                            alt={item.product.name}
+                            category={item.product.category}
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-medium text-[#141C18] truncate">{item.product.name}</p>
+                          <p className="text-xs text-[#6C7771] tabular-nums">
+                            ৳{item.product.price} × {item.quantity}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono-tabular font-semibold text-[#141C18] shrink-0">
+                        ৳{item.product.price * item.quantity}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="pt-4 border-t border-[#E2E6E1] space-y-2 text-sm text-[#4B5751]">
+                  <div className="flex justify-between">
+                    <span>সাবটোটাল</span>
+                    <span className="font-mono-tabular text-[#141C18]">৳{cartSubtotal}</span>
+                  </div>
+                  {discountAmount > 0 && (
+                    <div className="flex justify-between text-[#0F5C3F]">
+                      <span>কুপন ({appliedCoupon?.code})</span>
+                      <span className="font-mono-tabular">-৳{discountAmount}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span>ডেলিভারি চার্জ</span>
+                    <span className="font-mono-tabular text-[#141C18]">
+                      {actualDeliveryFee === 0 ? 'ফ্রি' : `৳${actualDeliveryFee}`}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-baseline pt-3 border-t border-[#E2E6E1] text-[#141C18]">
+                    <span className="font-semibold">সর্বমোট প্রদেয়</span>
+                    <span className="font-mono-tabular text-2xl font-semibold">৳{cartTotal}</span>
+                  </div>
+                </div>
+              </aside>
+            </div>
           </div>
         )}
 
         {view === 'ORDER_SUCCESS' && (
-          <div className="max-w-xl mx-auto py-32 text-center px-4">
-            <div className="w-24 h-24 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-8"><CheckCircle size={48} /></div>
-            <h2 className="text-4xl font-black text-emerald-900 mb-4 tracking-tight">অর্ডার সফল হয়েছে!</h2>
-            <p className="text-gray-500 mb-10 text-lg font-medium">ধন্যবাদ! আমরা খুব শীঘ্রই আপনার ঠিকানায় বাজার পৌঁছে দেব। আমাদের প্রতিনিধি কল দিয়ে কনফার্ম করবেন।</p>
-            <button onClick={() => setView('STORE')} className="bg-emerald-600 text-white px-12 py-5 rounded-2xl font-black shadow-xl hover:bg-emerald-700 transition-all">আরো বাজার করুন</button>
+          <div className="max-w-lg mx-auto py-20 px-4 text-center animate-fade-in space-y-6">
+            <div className="w-14 h-14 rounded-2xl bg-[#EBF4F0] text-[#0F5C3F] flex items-center justify-center mx-auto">
+              <CheckCircle size={28} />
+            </div>
+            <div>
+              <h2 className="font-display text-3xl text-[#141C18]">অর্ডার সফলভাবে গৃহীত হয়েছে</h2>
+              {lastOrder && (
+                <p className="text-sm text-[#4B5751] mt-2 tabular-nums">
+                  অর্ডার নম্বর: <span className="font-mono-tabular font-semibold text-[#141C18]">#{lastOrder.id.slice(-6).toUpperCase()}</span> · সর্বমোট ৳{lastOrder.total}
+                </p>
+              )}
+              <p className="text-sm text-[#6C7771] mt-3 leading-relaxed">
+                ধন্যবাদ! আমাদের প্রতিনিধি শীঘ্রই আপনাকে কল করে নিশ্চিত করবেন এবং নির্ধারিত ঠিকানায় পৌঁছে দেবেন।
+              </p>
+            </div>
+            <div className="flex flex-wrap justify-center gap-3 pt-2">
+              <button
+                onClick={() => setView('MY_ORDERS')}
+                className="h-11 px-5 border border-[#E2E6E1] bg-white hover:border-[#0F5C3F] rounded-xl text-sm font-semibold text-[#141C18] transition-colors"
+              >
+                অর্ডার ট্র্যাক করুন
+              </button>
+              <button
+                onClick={() => setView('STORE')}
+                className="h-11 px-6 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl text-sm font-semibold transition-colors"
+              >
+                আরও কেনাকাটা করুন
+              </button>
+            </div>
           </div>
         )}
 
-        {view === 'ADMIN' && (
-          <AdminPanel 
-            products={products} setProducts={setProducts} 
-            slides={slides} setSlides={setSlides}
-            orders={orders} setOrders={setOrders}
-            coupons={coupons} setCoupons={setCoupons}
-            reviews={reviews} setReviews={setReviews}
-            storeConfig={storeConfig} setStoreConfig={setStoreConfig}
-            needsSetup={dbError}
-            fetchData={fetchData}
+        {view === 'PROFILE' && currentUser && (
+          <UserProfileView
+            user={currentUser}
+            onUpdateUser={setCurrentUser}
+            onLogout={handleLogout}
+            onBackToStore={() => setView('STORE')}
+            showToast={showToast}
+          />
+        )}
+
+        {view === 'MY_ORDERS' && (
+          <OrderHistory
+            orders={userOrders}
+            onReorder={handleReorder}
+            onCancelOrder={handleCancelOrder}
+            onBackToStore={() => setView('STORE')}
           />
         )}
 
         {view === 'ABOUT' && (
-          <div className="max-w-3xl mx-auto py-20 px-6 animate-fade-in">
-            <h2 className="text-4xl font-black text-emerald-900 mb-8 text-center">আমাদের সম্পর্কে</h2>
-            <div className="bg-white p-10 rounded-[2.5rem] shadow-lg space-y-6">
-              <p className="text-lg text-gray-600 leading-relaxed font-medium">বদলগাছী বাজারের বিশ্বস্ততার প্রতীক **সামসুল'স গ্রোসরি**। আমরা সরাসরি খামারি ও পাইকারি বাজার থেকে পণ্য সংগ্রহ করে আপনার দোরগোড়ায় পৌঁছে দিই।</p>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="bg-emerald-50 p-6 rounded-2xl">
-                  <h4 className="font-bold text-emerald-800 mb-2">১ ঘণ্টায় ডেলিভারি</h4>
-                  <p className="text-sm text-gray-500 font-medium">বদলগাছী সদরের ভেতর আমরা ১ ঘণ্টার দ্রুততম ডেলিভারি দিয়ে থাকি।</p>
+          <div className="max-w-3xl mx-auto py-14 px-4 sm:px-6 animate-fade-in space-y-8">
+            <div className="text-center space-y-2">
+              <p className="text-xs font-semibold text-[#0F5C3F]">আমাদের পরিচয়</p>
+              <h2 className="font-display text-4xl text-[#141C18]">{storeConfig.storeName}</h2>
+            </div>
+
+            <div className="bg-white border border-[#E2E6E1] rounded-2xl p-8 space-y-6">
+              <p className="text-base text-[#4B5751] leading-relaxed">
+                বদলগাছী, নওগাঁর মানুষের দৈনন্দিন বাজার সহজ ও নির্ভরযোগ্য করতে আমাদের এই উদ্যোগ। স্থানীয় কৃষক এবং বিশ্বস্ত পাইকারি উৎস থেকে সতেজ চাল, তেল, শাক-সবজি ও গৃহস্থালি পণ্য বাছাই করে সরাসরি আপনার ঘরের দরজায় পৌঁছে দেওয়া হয়।
+              </p>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-2 border-t border-[#E2E6E1]">
+                <div className="pt-4">
+                  <h4 className="font-semibold text-[#141C18] mb-1">দ্রুততম ডেলিভারি</h4>
+                  <p className="text-sm text-[#4B5751] leading-relaxed">
+                    বদলগাছী সদরের ভেতর অর্ডারের ১ ঘণ্টার মধ্যে পণ্য পৌঁছে দেওয়ার চেষ্টা করি।
+                  </p>
                 </div>
-                <div className="bg-emerald-50 p-6 rounded-2xl">
-                  <h4 className="font-bold text-emerald-800 mb-2">সেরা গুণমান</h4>
-                  <p className="text-sm text-gray-500 font-medium">পণ্যের সতেজতা এবং গুণগত মানে আমরা কোনো আপোষ করি না।</p>
+                <div className="pt-4">
+                  <h4 className="font-semibold text-[#141C18] mb-1">মান ও ন্যায্য মূল্য</h4>
+                  <p className="text-sm text-[#4B5751] leading-relaxed">
+                    সঠিক ওজন, খাঁটি পণ্য এবং বাজারদরের সাথে সামঞ্জস্যপূর্ণ মূল্য নিশ্চিত করি।
+                  </p>
                 </div>
+              </div>
+              <div className="pt-4 border-t border-[#E2E6E1] flex flex-wrap gap-6 text-sm text-[#4B5751]">
+                <span className="inline-flex items-center gap-1.5">
+                  <MapPin size={15} className="text-[#0F5C3F]" /> {storeConfig.address}
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <Phone size={15} className="text-[#0F5C3F]" /> {storeConfig.phone}
+                </span>
               </div>
             </div>
           </div>
         )}
 
-        {view === 'SETUP_REQUIRED' && (
-          <div className="flex flex-col items-center justify-center py-32 px-4 text-center animate-fade-in">
-            <AlertTriangle size={64} className="text-amber-500 mb-6" />
-            <h2 className="text-2xl font-black mb-2 text-emerald-950">ডাটাবেস কানেকশন ত্রুটি</h2>
-            <p className="text-gray-500 mb-8 max-w-sm font-medium leading-relaxed">আপনার Supabase প্রজেক্টে এখনও প্রয়োজনীয় টেবিলগুলো তৈরি করা হয়নি। অ্যাডমিন প্যানেলে গিয়ে সেটআপ সম্পন্ন করুন।</p>
-            <button onClick={() => setView('ADMIN')} className="bg-emerald-600 text-white px-8 py-3 rounded-xl font-bold shadow-lg">সেটআপ প্যানেল</button>
-          </div>
+        {view === 'ADMIN' && (
+          <AdminPanel
+            isSignedIn={Boolean(firebaseUser)}
+            isAdmin={isAdmin}
+            userEmail={firebaseUser?.email || undefined}
+            products={products}
+            slides={slides}
+            storeConfig={storeConfig}
+            setStoreConfig={setStoreConfig}
+            onRefreshStorefront={loadStorefrontData}
+            showToast={showToast}
+          />
         )}
       </main>
 
-      {/* Product View Modal */}
-      {selectedProduct && (() => {
-        const isOutOfStock = selectedProduct.stock !== undefined && selectedProduct.stock <= 0;
-        return (
-          <div className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-md flex items-center justify-center p-4" onClick={() => setSelectedProduct(null)}>
-            <div className="bg-white w-full max-w-4xl rounded-[2.5rem] shadow-2xl overflow-hidden animate-fade-in flex flex-col md:flex-row" onClick={e => e.stopPropagation()}>
-              <div className="relative w-full md:w-1/2 h-72 md:h-auto">
-                <img src={selectedProduct.image} className="w-full h-full object-cover" alt={selectedProduct.name} />
-                <button onClick={() => setSelectedProduct(null)} className="absolute top-6 left-6 bg-white/80 p-2 rounded-full md:hidden"><X/></button>
-              </div>
-              <div className="p-8 md:p-12 flex flex-col justify-between md:w-1/2">
-                <div>
-                  <div className="flex justify-between items-center mb-4">
-                    <span className="text-[10px] font-black text-emerald-600 uppercase tracking-widest bg-emerald-50 px-3 py-1 rounded-full">{selectedProduct.category}</span>
-                    <button onClick={() => setSelectedProduct(null)} className="hidden md:block p-2 hover:bg-gray-100 rounded-full transition-all"><X size={24}/></button>
-                  </div>
-                  <h3 className="text-3xl font-black mb-4 text-gray-900">{selectedProduct.name}</h3>
-                  <p className="text-gray-500 mb-6 text-lg font-medium leading-relaxed">{selectedProduct.description}</p>
-                  
-                  {/* Stock Information */}
-                  <div className="mb-6">
-                    {isOutOfStock ? (
-                      <span className="bg-red-50 text-red-600 border border-red-100 rounded-xl px-4 py-2 text-sm font-bold">দুঃখিত, স্টক শেষ!</span>
-                    ) : selectedProduct.stock !== undefined ? (
-                      <span className="bg-emerald-50 text-emerald-700 border border-emerald-100 rounded-xl px-4 py-2 text-sm font-bold">স্টক পরিমাণ: {selectedProduct.stock} {selectedProduct.unit}</span>
-                    ) : null}
+      {/* Product Detail Modal */}
+      {selectedProduct &&
+        (() => {
+          const isOutOfStock = selectedProduct.stock <= 0;
+          const shareUrl = `${window.location.origin}${window.location.pathname}?product=${selectedProduct.id}`;
+
+          const handleCopyLink = async () => {
+            try {
+              await navigator.clipboard.writeText(shareUrl);
+              setCopiedLink(true);
+              showToast('পণ্যের লিংক কপি হয়েছে');
+              setTimeout(() => setCopiedLink(false), 2000);
+            } catch {
+              showToast('লিংক কপি করা যায়নি', 'error');
+            }
+          };
+
+          return (
+            <div
+              className="fixed inset-0 z-[100] bg-[#141C18]/50 backdrop-blur-sm flex items-center justify-center p-4"
+              onClick={() => setSelectedProduct(null)}
+            >
+              <div
+                className="bg-white border border-[#E2E6E1] rounded-2xl w-full max-w-3xl overflow-hidden grid grid-cols-1 md:grid-cols-2 animate-fade-in"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <div className="relative aspect-[4/3] md:aspect-auto md:h-full bg-[#F1F3EF]">
+                  <ProductImage
+                    src={selectedProduct.image}
+                    alt={selectedProduct.name}
+                    category={selectedProduct.category}
+                  />
+                  <button
+                    onClick={() => setSelectedProduct(null)}
+                    className="md:hidden absolute top-3 right-3 w-9 h-9 rounded-full bg-white/90 text-[#141C18] flex items-center justify-center"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <div className="p-6 sm:p-8 flex flex-col justify-between gap-6">
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-4">
+                      <p className="text-xs text-[#6C7771]">
+                        {selectedProduct.category} · প্রতি {selectedProduct.unit}
+                      </p>
+                      <button
+                        onClick={() => setSelectedProduct(null)}
+                        className="hidden md:block p-1 text-[#6C7771] hover:text-[#141C18]"
+                      >
+                        <X size={20} />
+                      </button>
+                    </div>
+
+                    <h3 className="font-display text-2xl sm:text-3xl text-[#141C18] leading-snug">
+                      {selectedProduct.name}
+                    </h3>
+
+                    <p className="text-sm text-[#4B5751] leading-relaxed">
+                      {selectedProduct.description}
+                    </p>
+
+                    <div className="flex items-baseline gap-2.5 pt-2">
+                      <span className="font-mono-tabular text-3xl font-semibold text-[#141C18]">
+                        ৳{selectedProduct.price}
+                      </span>
+                      {selectedProduct.originalPrice &&
+                        selectedProduct.originalPrice > selectedProduct.price && (
+                          <span className="font-mono-tabular text-sm text-[#6C7771] line-through">
+                            ৳{selectedProduct.originalPrice}
+                          </span>
+                        )}
+                    </div>
+
+                    <p className={`text-xs font-medium ${isOutOfStock ? 'text-red-700' : 'text-[#0F5C3F]'}`}>
+                      {isOutOfStock
+                        ? 'বর্তমানে স্টকে নেই'
+                        : `স্টকে আছে (${selectedProduct.stock} ${selectedProduct.unit})`}
+                    </p>
                   </div>
 
-                  <div className="text-4xl font-black text-emerald-800 mb-10">৳ {selectedProduct.price} <span className="text-base font-bold text-gray-400">/ {selectedProduct.unit}</span></div>
+                  <div className="space-y-3 pt-4 border-t border-[#E2E6E1]">
+                    <button
+                      disabled={isOutOfStock}
+                      onClick={() => {
+                        addToCart(selectedProduct);
+                        setSelectedProduct(null);
+                        setIsCartOpen(true);
+                      }}
+                      className={`w-full h-11 rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors ${
+                        isOutOfStock
+                          ? 'bg-[#F1F3EF] text-[#6C7771] cursor-not-allowed'
+                          : 'bg-[#0F5C3F] hover:bg-[#0B4630] text-white'
+                      }`}
+                    >
+                      <ShoppingBag size={17} />
+                      <span>{isOutOfStock ? 'স্টক শেষ' : 'ব্যাগে যোগ করুন'}</span>
+                    </button>
+
+                    <button
+                      onClick={handleCopyLink}
+                      className="w-full h-10 rounded-xl border border-[#E2E6E1] text-xs font-semibold text-[#4B5751] hover:text-[#141C18] inline-flex items-center justify-center gap-1.5 transition-colors"
+                    >
+                      {copiedLink ? <Check size={14} className="text-[#0F5C3F]" /> : <Share2 size={14} />}
+                      <span>{copiedLink ? 'লিংক কপি হয়েছে' : 'পণ্যের লিংক শেয়ার করুন'}</span>
+                      {!copiedLink && <Copy size={12} className="opacity-60" />}
+                    </button>
+                  </div>
                 </div>
-                <button 
-                  disabled={isOutOfStock}
-                  onClick={() => { addToCart(selectedProduct); setSelectedProduct(null); setIsCartOpen(true); }} 
-                  className={`w-full py-5 rounded-2xl font-black text-xl flex items-center justify-center gap-3 shadow-xl transition-all ${isOutOfStock ? 'bg-gray-200 text-gray-400 cursor-not-allowed shadow-none' : 'bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95'}`}
-                >
-                  <ShoppingCart size={24}/> {isOutOfStock ? 'স্টক শেষ' : 'ব্যাগে যোগ করুন'}
-                </button>
               </div>
             </div>
-          </div>
-        );
-      })()}
+          );
+        })()}
 
-      <footer className="bg-gray-950 text-white py-16 text-center mt-12">
-        <div className="max-w-7xl mx-auto px-4">
-          <div className="flex flex-col items-center mb-10">
-            <div className="bg-emerald-600 p-3 rounded-2xl text-white mb-4"><Store size={32}/></div>
-            <h2 className="text-3xl font-black mb-2 tracking-tight">সামসুল'স গ্রোসরি</h2>
-            <p className="text-gray-500 font-medium">বদলগাছী সদর, নওগাঁ | ফোন: ০১৭০০-০০০০০০</p>
+      {/* Calm Footer */}
+      <footer className="bg-white border-t border-[#E2E6E1] mt-16">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-12 flex flex-col md:flex-row items-start md:items-center justify-between gap-8">
+          <div className="space-y-2">
+            <h2 className="font-display text-2xl text-[#0F5C3F]">{storeConfig.storeName}</h2>
+            <p className="text-sm text-[#4B5751]">
+              {storeConfig.address} · ফোন: {storeConfig.phone}
+            </p>
           </div>
-          <div className="flex flex-wrap justify-center gap-6 text-sm font-bold text-gray-400 mb-12">
-            <button onClick={() => setView('STORE')} className="hover:text-emerald-400 transition">হোম</button>
-            <button onClick={() => setView('ABOUT')} className="hover:text-emerald-400 transition">আমাদের সম্পর্কে</button>
-            <button onClick={() => setView('ADMIN')} className="hover:text-emerald-400 transition">অ্যাডমিন</button>
+
+          <div className="flex flex-wrap items-center gap-6 text-sm text-[#4B5751]">
+            <button onClick={() => setView('STORE')} className="hover:text-[#0F5C3F]">
+              হোম
+            </button>
+            <button onClick={() => setView('ABOUT')} className="hover:text-[#0F5C3F]">
+              আমাদের সম্পর্কে
+            </button>
+            <button onClick={() => setView('ADMIN')} className="hover:text-[#0F5C3F]">
+              অ্যাডমিন
+            </button>
+            <a
+              href={`https://wa.me/88${storeConfig.whatsapp.replace(/[^0-9]/g, '')}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-[#0F5C3F] font-semibold hover:underline"
+            >
+              <MessageCircle size={15} />
+              <span>হোয়াটসঅ্যাপ</span>
+            </a>
           </div>
-          <div className="border-t border-gray-900 pt-8">
-            <p className="text-[10px] text-gray-700 font-bold uppercase tracking-[0.5em]">© ২০২৪ SAMSUL GROCERY - ALL RIGHTS RESERVED</p>
-          </div>
+        </div>
+        <div className="border-t border-[#E2E6E1] py-5 text-center text-xs text-[#6C7771]">
+          © {new Date().getFullYear()} {storeConfig.storeName} · সর্বস্বত্ব সংরক্ষিত
         </div>
       </footer>
 
-      <CartSidebar 
-        isOpen={isCartOpen} onClose={() => setIsCartOpen(false)} 
-        cart={cart} updateQuantity={(id, d) => setCart(prev => prev.map(i => {
-          if (i.product.id === id) {
-            const nextQty = i.quantity + d;
-            if (d > 0 && i.product.stock !== undefined && nextQty > i.product.stock) {
-              showToast('দুঃখিত, স্টকের চেয়ে বেশি পরিমাণ যোগ করা সম্ভব নয়!', 'error');
-              return i;
-            }
-            return { ...i, quantity: Math.max(1, nextQty) };
-          }
-          return i;
-        }))} 
-        removeFromCart={(id) => setCart(prev => prev.filter(i => i.product.id !== id))} 
-        onCheckout={() => { setIsCartOpen(false); setView('CHECKOUT'); }} 
+      <CartSidebar
+        isOpen={isCartOpen}
+        onClose={() => setIsCartOpen(false)}
+        cart={cart}
+        updateQuantity={(id, delta) =>
+          setCart((prev) =>
+            prev.map((i) => {
+              if (i.product.id !== id) return i;
+              const nextQty = i.quantity + delta;
+              if (delta > 0 && nextQty > i.product.stock) {
+                showToast('স্টকের চেয়ে বেশি যোগ করা সম্ভব নয়', 'error');
+                return i;
+              }
+              return { ...i, quantity: Math.max(1, nextQty) };
+            })
+          )
+        }
+        removeFromCart={(id) => setCart((prev) => prev.filter((i) => i.product.id !== id))}
+        onCheckout={() => {
+          setIsCartOpen(false);
+          setView('CHECKOUT');
+          window.scrollTo(0, 0);
+        }}
+        coupons={coupons}
+        appliedCoupon={appliedCoupon}
+        setAppliedCoupon={setAppliedCoupon}
+        deliveryFee={storeConfig.deliveryFee}
+        freeDeliveryMin={storeConfig.freeDeliveryMin}
+      />
+
+      <AuthModal
+        isOpen={isAuthOpen}
+        onClose={() => setIsAuthOpen(false)}
+        onAuthSuccess={(profile) => {
+          setCurrentUser(profile);
+          setCheckoutName((prev) => prev || profile.name);
+          setCheckoutPhone((prev) => prev || profile.phone);
+          const defaultAddr =
+            profile.addresses.find((a) => a.isDefault)?.address || profile.addresses[0]?.address;
+          if (defaultAddr) setCheckoutAddress((prev) => prev || defaultAddr);
+        }}
+        showToast={showToast}
       />
     </div>
   );
