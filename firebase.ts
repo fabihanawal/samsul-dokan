@@ -130,41 +130,125 @@ function clampNum(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
-// ---------- Image Upload (Firebase Storage + Client Compression) ----------
-async function compressImageToJpegBlob(file: File, maxDimension: number, quality = 0.82): Promise<Blob> {
+// ---------- Image Upload & Media Cache (Storage First -> /media Fallback) ----------
+const MEDIA_PREFIX = 'media:';
+const MAX_MEDIA_DATA_URL_LEN = 350000;
+const MAX_MEDIA_BYTES = 260000;
+const IDB_NAME = 'sg_media_cache_v1';
+const IDB_STORE = 'images';
+
+const memoryMediaCache = new Map<string, string>();
+const inflightMediaRequests = new Map<string, Promise<string | null>>();
+let storageFallbackActive = false;
+
+export function isMediaReference(src?: string | null): boolean {
+  return Boolean(src && src.startsWith(MEDIA_PREFIX));
+}
+
+function openMediaDb(): Promise<IDBDatabase | null> {
+  return new Promise((resolve) => {
+    try {
+      if (typeof indexedDB === 'undefined') {
+        resolve(null);
+        return;
+      }
+      const req = indexedDB.open(IDB_NAME, 1);
+      req.onupgradeneeded = () => {
+        const database = req.result;
+        if (!database.objectStoreNames.contains(IDB_STORE)) {
+          database.createObjectStore(IDB_STORE);
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbGetMedia(id: string): Promise<string | null> {
+  const database = await openMediaDb();
+  if (!database) return null;
+  return new Promise((resolve) => {
+    try {
+      const tx = database.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const req = store.get(id);
+      req.onsuccess = () => resolve(typeof req.result === 'string' ? req.result : null);
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function idbSetMedia(id: string, dataUrl: string): Promise<void> {
+  const database = await openMediaDb();
+  if (!database) return;
+  return new Promise((resolve) => {
+    try {
+      const tx = database.transaction(IDB_STORE, 'readwrite');
+      tx.objectStore(IDB_STORE).put(dataUrl, id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export function getCachedMediaSrc(src?: string | null): string | null {
+  if (!src) return null;
+  if (!isMediaReference(src)) return src;
+  const id = src.slice(MEDIA_PREFIX.length);
+  return memoryMediaCache.get(id) || null;
+}
+
+export async function resolveMediaSrc(src?: string | null): Promise<string | null> {
+  if (!src) return null;
+  if (!isMediaReference(src)) return src;
+  const id = src.slice(MEDIA_PREFIX.length).trim();
+  if (!id) return null;
+
+  const mem = memoryMediaCache.get(id);
+  if (mem) return mem;
+
+  const inflight = inflightMediaRequests.get(id);
+  if (inflight) return inflight;
+
+  const promise = (async (): Promise<string | null> => {
+    const cached = await idbGetMedia(id);
+    if (cached) {
+      memoryMediaCache.set(id, cached);
+      return cached;
+    }
+    try {
+      const snap = await getDoc(doc(db, 'media', id));
+      if (!snap.exists()) return null;
+      const dataUrl = snap.data()?.dataUrl;
+      if (typeof dataUrl === 'string' && dataUrl.startsWith('data:image/')) {
+        memoryMediaCache.set(id, dataUrl);
+        await idbSetMedia(id, dataUrl);
+        return dataUrl;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      inflightMediaRequests.delete(id);
+    }
+  })();
+
+  inflightMediaRequests.set(id, promise);
+  return promise;
+}
+
+function loadHtmlImage(file: File): Promise<{ img: HTMLImageElement; cleanup: () => void }> {
   return new Promise((resolve, reject) => {
     const objectUrl = URL.createObjectURL(file);
     const img = new Image();
-    img.onload = () => {
-      URL.revokeObjectURL(objectUrl);
-      let { width, height } = img;
-      if (width > maxDimension || height > maxDimension) {
-        if (width >= height) {
-          height = Math.round((height * maxDimension) / width);
-          width = maxDimension;
-        } else {
-          width = Math.round((width * maxDimension) / height);
-          height = maxDimension;
-        }
-      }
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, width);
-      canvas.height = Math.max(1, height);
-      const ctx = canvas.getContext('2d');
-      if (!ctx) {
-        reject(new Error('CANVAS_ERROR'));
-        return;
-      }
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      canvas.toBlob(
-        (blob) => {
-          if (blob) resolve(blob);
-          else reject(new Error('COMPRESS_ERROR'));
-        },
-        'image/jpeg',
-        quality
-      );
-    };
+    img.onload = () => resolve({ img, cleanup: () => URL.revokeObjectURL(objectUrl) });
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
       reject(new Error('IMAGE_LOAD_ERROR'));
@@ -173,27 +257,158 @@ async function compressImageToJpegBlob(file: File, maxDimension: number, quality
   });
 }
 
+function canvasToBlob(canvas: HTMLCanvasElement, mime: string, quality: number): Promise<Blob | null> {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), mime, quality);
+  });
+}
+
+function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('READ_ERROR'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function compressImageAdaptive(
+  file: File,
+  folder: 'products' | 'slides',
+  strictLimit: boolean
+): Promise<{ blob: Blob; contentType: 'image/webp' | 'image/jpeg'; dataUrl?: string }> {
+  const { img, cleanup } = await loadHtmlImage(file);
+  try {
+    const dimSteps =
+      folder === 'slides'
+        ? strictLimit
+          ? [1000, 820, 680, 560]
+          : [1400]
+        : strictLimit
+          ? [640, 520, 420]
+          : [900];
+    const qualitySteps = strictLimit ? [0.78, 0.64, 0.5, 0.38] : [0.82];
+
+    const mimeCandidates: ('image/webp' | 'image/jpeg')[] = ['image/webp', 'image/jpeg'];
+    let lastBlob: Blob | null = null;
+    let lastType: 'image/webp' | 'image/jpeg' = 'image/jpeg';
+
+    for (const mime of mimeCandidates) {
+      for (const maxDim of dimSteps) {
+        let width = img.naturalWidth || img.width;
+        let height = img.naturalHeight || img.height;
+        if (width > maxDim || height > maxDim) {
+          if (width >= height) {
+            height = Math.round((height * maxDim) / width);
+            width = maxDim;
+          } else {
+            width = Math.round((width * maxDim) / height);
+            height = maxDim;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, width);
+        canvas.height = Math.max(1, height);
+        const ctx = canvas.getContext('2d');
+        if (!ctx) throw new Error('CANVAS_ERROR');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+        for (const q of qualitySteps) {
+          const blob = await canvasToBlob(canvas, mime, q);
+          if (!blob) continue;
+          // Some browsers silently fall back to PNG for webp; accept only matching types
+          if (blob.type !== mime) continue;
+          lastBlob = blob;
+          lastType = mime;
+
+          if (!strictLimit) {
+            return { blob, contentType: mime };
+          }
+          if (blob.size <= MAX_MEDIA_BYTES) {
+            const dataUrl = await blobToDataUrl(blob);
+            if (dataUrl.length <= MAX_MEDIA_DATA_URL_LEN && dataUrl.startsWith(`data:${mime};base64,`)) {
+              return { blob, contentType: mime, dataUrl };
+            }
+          }
+        }
+      }
+      if (!strictLimit && lastBlob) {
+        return { blob: lastBlob, contentType: lastType };
+      }
+    }
+
+    if (strictLimit) {
+      throw new Error('IMAGE_TOO_COMPLEX');
+    }
+    if (!lastBlob) throw new Error('COMPRESS_ERROR');
+    return { blob: lastBlob, contentType: lastType };
+  } finally {
+    cleanup();
+  }
+}
+
 export async function uploadStoreImage(
   file: File,
   folder: 'products' | 'slides'
-): Promise<string> {
+): Promise<{ url: string; mode: 'storage' | 'firestore' }> {
   if (!file.type.startsWith('image/')) {
     throw new Error('INVALID_FILE_TYPE');
   }
-  if (file.size > 5 * 1024 * 1024) {
+  if (file.size > 8 * 1024 * 1024) {
     throw new Error('FILE_TOO_LARGE');
   }
-  const maxDim = folder === 'slides' ? 1400 : 900;
-  const compressedBlob = await compressImageToJpegBlob(file, maxDim, 0.82);
-  const safeBase = file.name
-    .replace(/\.[^/.]+$/, '')
-    .replace(/[^a-zA-Z0-9_\-]/g, '_')
-    .slice(0, 40) || 'image';
-  const filePath = `${folder}/${Date.now()}_${safeBase}.jpg`;
-  const storageRef = ref(storage, filePath);
-  await uploadBytes(storageRef, compressedBlob, { contentType: 'image/jpeg' });
-  const downloadUrl = await getDownloadURL(storageRef);
-  return downloadUrl;
+
+  // 1. Try Firebase Storage first (automatically activates after upgrading Firebase)
+  if (!storageFallbackActive) {
+    try {
+      const storageImg = await compressImageAdaptive(file, folder, false);
+      const ext = storageImg.contentType === 'image/webp' ? 'webp' : 'jpg';
+      const safeBase =
+        file.name
+          .replace(/\.[^/.]+$/, '')
+          .replace(/[^a-zA-Z0-9_\-]/g, '_')
+          .slice(0, 40) || 'image';
+      const filePath = `${folder}/${Date.now()}_${safeBase}.${ext}`;
+      const storageRef = ref(storage, filePath);
+
+      const uploadPromise = (async () => {
+        await uploadBytes(storageRef, storageImg.blob, { contentType: storageImg.contentType });
+        return getDownloadURL(storageRef);
+      })();
+
+      const timeoutPromise = new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('STORAGE_TIMEOUT')), 4500)
+      );
+
+      const downloadUrl = await Promise.race([uploadPromise, timeoutPromise]);
+      return { url: downloadUrl, mode: 'storage' };
+    } catch {
+      // Starter Tier / IAM unavailable: remember for this session so next uploads are instant
+      storageFallbackActive = true;
+    }
+  }
+
+  // 2. Resilient free fallback: store heavily compressed image in immutable /media/{id}
+  const compact = await compressImageAdaptive(file, folder, true);
+  if (!compact.dataUrl) {
+    throw new Error('COMPRESS_ERROR');
+  }
+  const mediaId = makeSafeId(folder === 'slides' ? 'mslide' : 'mprod');
+  const path = `media/${mediaId}`;
+  try {
+    await setDoc(doc(db, 'media', mediaId), {
+      folder,
+      contentType: compact.contentType,
+      dataUrl: compact.dataUrl,
+      sizeBytes: compact.blob.size,
+      createdAt: serverTimestamp()
+    });
+    memoryMediaCache.set(mediaId, compact.dataUrl);
+    await idbSetMedia(mediaId, compact.dataUrl);
+    return { url: `${MEDIA_PREFIX}${mediaId}`, mode: 'firestore' };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
 }
 
 // ---------- Auth Helpers ----------

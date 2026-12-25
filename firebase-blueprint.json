@@ -375,6 +375,34 @@
         }
       },
       "required": ["email", "addedAt"]
+    },
+    "MediaAsset": {
+      "title": "Media Asset",
+      "description": "Immutable compressed image asset stored separately from products/slides when Cloud Storage is unavailable.",
+      "type": "object",
+      "properties": {
+        "folder": {
+          "type": "string",
+          "enum": ["products", "slides"]
+        },
+        "contentType": {
+          "type": "string",
+          "enum": ["image/webp", "image/jpeg", "image/png"]
+        },
+        "dataUrl": {
+          "type": "string",
+          "minLength": 30,
+          "maxLength": 350000
+        },
+        "sizeBytes": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["folder", "contentType", "dataUrl", "sizeBytes", "createdAt"]
     }
   },
   "firestore": {
@@ -413,6 +441,10 @@
     "/admins/{adminUid}": {
       "schema": { "$ref": "AdminMember" },
       "description": "Admin role grants; writable only by existing admins or bootstrapped admin email."
+    },
+    "/media/{mediaId}": {
+      "schema": { "$ref": "MediaAsset" },
+      "description": "Immutable compressed store images referenced via media:<id> when Firebase Storage is unavailable. Public get by ID, admin-only list/create/delete."
     }
   }
 }

@@ -70,6 +70,7 @@ import {
   STORE_MEDIA
 } from '../data';
 import { ProductImage } from './ProductImage';
+import { SmartImage } from './SmartImage';
 
 interface AdminPanelProps {
   isSignedIn: boolean;
@@ -121,11 +122,11 @@ interface CustomerContact {
 function getUploadErrorMessage(err: unknown): string {
   const msg = err instanceof Error ? err.message : '';
   if (msg === 'INVALID_FILE_TYPE') return 'শুধুমাত্র ছবির ফাইল (JPG, PNG, WebP) নির্বাচন করুন';
-  if (msg === 'FILE_TOO_LARGE') return 'ছবির সাইজ ৫ এমবির কম হতে হবে';
-  if (msg.includes('storage/unauthorized') || msg.includes('storage/')) {
-    return 'Firebase Storage-এ আপলোড করতে পারেনি। অনুগ্রহ করে Firebase Console থেকে Storage চালু ও রুলস যাচাই করুন।';
+  if (msg === 'FILE_TOO_LARGE') return 'ছবির সাইজ ৮ এমবির কম হতে হবে';
+  if (msg === 'IMAGE_TOO_COMPLEX') {
+    return 'ছবিটি অনেক বড়/জটিল হওয়ায় কম্প্রেস করা যায়নি। অপেক্ষাকৃত ছোট ছবি চেষ্টা করুন।';
   }
-  return 'ছবি আপলোড করতে সমস্যা হয়েছে। প্রয়োজনে URL বা প্রিসেট ব্যবহার করুন।';
+  return 'ছবি আপলোড করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন বা ছবির URL দিন।';
 }
 
 const AdminPanel: React.FC<AdminPanelProps> = ({
@@ -486,9 +487,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!file) return;
     setIsUploadingProductImg(true);
     try {
-      const url = await uploadStoreImage(file, 'products');
-      setProductForm((prev) => ({ ...prev, image: url }));
-      showToast('পণ্যের ছবি আপলোড হয়েছে');
+      const result = await uploadStoreImage(file, 'products');
+      setProductForm((prev) => ({ ...prev, image: result.url }));
+      showToast(
+        result.mode === 'storage'
+          ? 'পণ্যের ছবি আপলোড হয়েছে'
+          : 'পণ্যের ছবি কম্প্রেস করে নিরাপদে সংরক্ষিত হয়েছে'
+      );
     } catch (err) {
       showToast(getUploadErrorMessage(err), 'error');
     } finally {
@@ -526,9 +531,13 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!file) return;
     setIsUploadingSlideImg(true);
     try {
-      const url = await uploadStoreImage(file, 'slides');
-      setSlideForm((prev) => ({ ...prev, image: url }));
-      showToast('স্লাইড ব্যানার ছবি আপলোড হয়েছে');
+      const result = await uploadStoreImage(file, 'slides');
+      setSlideForm((prev) => ({ ...prev, image: result.url }));
+      showToast(
+        result.mode === 'storage'
+          ? 'স্লাইড ব্যানার ছবি আপলোড হয়েছে'
+          : 'স্লাইড ব্যানার কম্প্রেস করে নিরাপদে সংরক্ষিত হয়েছে'
+      );
     } catch (err) {
       showToast(getUploadErrorMessage(err), 'error');
     } finally {
@@ -1010,10 +1019,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="bg-white border border-[#E2E6E1] rounded-2xl overflow-hidden flex flex-col"
                   >
                     <div className="relative aspect-[16/9] bg-[#F1F3EF]">
-                      <img
+                      <SmartImage
                         src={s.image}
                         alt={s.title}
-                        referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -1758,7 +1766,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="p-3.5 rounded-xl bg-[#F8F9F7] border border-dashed border-[#C5CCC3] flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-[#4B5751]">
                   <p className="font-semibold text-[#141C18]">ডিভাইস থেকে ছবি আপলোড করুন</p>
-                  <p className="text-[#6C7771] mt-0.5">JPG, PNG বা WebP · সর্বোচ্চ ৫ MB</p>
+                  <p className="text-[#6C7771] mt-0.5">JPG, PNG বা WebP · সর্বোচ্চ ৮ MB (অটো-কম্প্রেস হবে)</p>
                 </div>
                 <label
                   className={`h-9 px-4 rounded-lg bg-[#0F5C3F] hover:bg-[#0B4630] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
@@ -1946,10 +1954,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
             <form onSubmit={saveSlide} className="space-y-4">
               <div className="aspect-[16/9] rounded-xl overflow-hidden border border-[#E2E6E1] bg-[#F1F3EF]">
-                <img
+                <SmartImage
                   src={slideForm.image}
                   alt={slideForm.title || 'স্লাইড প্রিভিউ'}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover"
                 />
               </div>
@@ -1957,7 +1964,7 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="p-3.5 rounded-xl bg-[#F8F9F7] border border-dashed border-[#C5CCC3] flex flex-wrap items-center justify-between gap-3">
                 <div className="text-xs text-[#4B5751]">
                   <p className="font-semibold text-[#141C18]">স্লাইড ব্যানার ছবি আপলোড করুন</p>
-                  <p className="text-[#6C7771] mt-0.5">আড়াআড়ি ছবি (১৬:৯) সবচেয়ে ভালো দেখায় · সর্বোচ্চ ৫ MB</p>
+                  <p className="text-[#6C7771] mt-0.5">আড়াআড়ি ছবি (১৬:৯) সবচেয়ে ভালো দেখায় · অটো-কম্প্রেস হবে</p>
                 </div>
                 <label
                   className={`h-9 px-4 rounded-lg bg-[#0F5C3F] hover:bg-[#0B4630] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${

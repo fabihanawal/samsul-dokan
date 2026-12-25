@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Apple,
   Coffee,
@@ -10,6 +10,7 @@ import {
   Wheat
 } from 'lucide-react';
 import { Category } from '../types';
+import { useResolvedImage } from './SmartImage';
 
 interface ProductImageProps {
   src: string;
@@ -38,8 +39,13 @@ export const ProductImage: React.FC<ProductImageProps> = ({
   className = 'w-full h-full object-cover'
 }) => {
   const [failed, setFailed] = useState(false);
-
   const isStudioKey = !src || src.startsWith('studio:');
+  const { resolvedSrc, loading } = useResolvedImage(isStudioKey ? null : src);
+
+  useEffect(() => {
+    setFailed(false);
+  }, [src]);
+
   const style = STUDIO_STYLES[category] || {
     bg: 'bg-[#F1F3EF]',
     fg: 'text-[#4B5751]',
@@ -48,7 +54,11 @@ export const ProductImage: React.FC<ProductImageProps> = ({
   };
   const { Icon } = style;
 
-  if (isStudioKey || failed) {
+  if (loading) {
+    return <div className={`w-full h-full ${style.bg} animate-pulse`} role="img" aria-label={alt} />;
+  }
+
+  if (isStudioKey || failed || !resolvedSrc) {
     return (
       <div
         className={`w-full h-full flex flex-col items-center justify-center p-4 ${style.bg} ${style.fg} select-none`}
@@ -69,7 +79,7 @@ export const ProductImage: React.FC<ProductImageProps> = ({
 
   return (
     <img
-      src={src}
+      src={resolvedSrc}
       alt={alt}
       referrerPolicy="no-referrer"
       onError={() => setFailed(true)}

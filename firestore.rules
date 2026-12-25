@@ -177,6 +177,23 @@ service cloud.firestore {
         && data.addedAt is timestamp;
     }
 
+    function isValidMediaAsset(data) {
+      return data.keys().hasAll(['folder', 'contentType', 'dataUrl', 'sizeBytes', 'createdAt'])
+        && data.keys().hasOnly(['folder', 'contentType', 'dataUrl', 'sizeBytes', 'createdAt'])
+        && data.folder is string && data.folder in ['products', 'slides']
+        && data.contentType is string && data.contentType in ['image/webp', 'image/jpeg', 'image/png']
+        && data.dataUrl is string
+        && data.dataUrl.size() >= 30
+        && data.dataUrl.size() <= 350000
+        && (
+          data.dataUrl[0:23] == 'data:image/webp;base64,' ||
+          data.dataUrl[0:23] == 'data:image/jpeg;base64,' ||
+          data.dataUrl[0:22] == 'data:image/png;base64,'
+        )
+        && data.sizeBytes is number && data.sizeBytes >= 1 && data.sizeBytes <= 260000
+        && data.createdAt is timestamp;
+    }
+
     // ---------- /admins ----------
     match /admins/{adminUid} {
       allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
@@ -257,6 +274,17 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['image', 'title', 'subtitle', 'buttonText', 'sortOrder', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(slideId);
+    }
+
+    // ---------- /media (Immutable Admin-Uploaded Store Images Fallback) ----------
+    match /media/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(mediaId)
+        && isValidMediaAsset(incoming())
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(mediaId);
     }
 
     // ---------- /coupons (Promo Rules) ----------

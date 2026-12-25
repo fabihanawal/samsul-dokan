@@ -66,6 +66,7 @@ import AdminPanel from './components/AdminPanel';
 import CartSidebar from './components/CartSidebar';
 import ProductCard from './components/ProductCard';
 import { ProductImage } from './components/ProductImage';
+import { SmartImage } from './components/SmartImage';
 import { AuthModal } from './components/AuthModal';
 import { UserProfileView } from './components/UserProfile';
 import { OrderHistory } from './components/OrderHistory';
@@ -712,11 +713,11 @@ const App: React.FC = () => {
             {activeSlide && (
               <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-6 sm:pt-8">
                 <div className="relative rounded-3xl overflow-hidden border border-[#E2E6E1] bg-[#141C18] min-h-[340px] sm:min-h-[460px] flex items-end">
-                  <img
+                  <SmartImage
                     src={activeSlide.image}
                     alt={activeSlide.title}
-                    referrerPolicy="no-referrer"
                     className="absolute inset-0 w-full h-full object-cover"
+                    loading="eager"
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/40 to-black/10" />
 

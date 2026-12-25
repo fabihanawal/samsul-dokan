@@ -9,6 +9,7 @@
 6. **Bounded Payloads**: Every string field enforces `.size()` limits matching `firebase-blueprint.json`, every document ID matches `^[a-zA-Z0-9_\-]+$` (<= 128 chars), and order `items` is bounded (`1..50`).
 7. **Review Moderation**: Verified signed-in customers can create a review ONLY with `isApproved == false` and `userId == request.auth.uid`. Only admins can approve, edit, or delete reviews.
 8. **Guest Checkout Isolation**: Unauthenticated shoppers may create a strictly validated `/orders/{orderId}` document with `isGuest == true`, no `userId`, `status == 'Pending'`, `paymentMethod == 'COD'`, and server timestamps. Guests can NEVER `get`, `list`, `update`, or `delete` any order document. Signed-in orders must set `isGuest == false` and `userId == request.auth.uid`.
+9. **Immutable Media Assets**: `/media/{mediaId}` stores compressed fallback images separately from catalog docs so products/slides stay lightweight (`media:<id>` pointers). Public `get` by exact ID is allowed; `list`, `create`, and `delete` are strictly admin-only, `update` is forbidden, MIME prefix is verified, and payloads are bounded (`<= 350000` chars / `<= 260000` bytes).
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Identity Spoofing on Order**: Authenticated user A writes `/orders/ord1` with `userId: "userB"`. -> `PERMISSION_DENIED`
