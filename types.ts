@@ -90,6 +90,7 @@ export interface UserProfile {
   name: string;
   phone: string;
   photoURL?: string;
+  marketingOptIn?: boolean;
   addresses: SavedAddress[];
 }
 
@@ -97,8 +98,11 @@ export type OrderStatus = 'Pending' | 'Processing' | 'Delivered' | 'Cancelled';
 
 export interface Order {
   id: string;
-  userId: string;
+  userId?: string;
+  isGuest: boolean;
   customerName: string;
+  customerEmail?: string;
+  marketingOptIn?: boolean;
   phone: string;
   address: string;
   notes?: string;

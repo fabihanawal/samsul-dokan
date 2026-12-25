@@ -8,6 +8,7 @@
 5. **Terminal State Locking**: Once an order reaches `Delivered` or `Cancelled`, non-admin users cannot modify it. Customers may only transition their own `Pending` order to `Cancelled`.
 6. **Bounded Payloads**: Every string field enforces `.size()` limits matching `firebase-blueprint.json`, every document ID matches `^[a-zA-Z0-9_\-]+$` (<= 128 chars), and order `items` is bounded (`1..50`).
 7. **Review Moderation**: Verified signed-in customers can create a review ONLY with `isApproved == false` and `userId == request.auth.uid`. Only admins can approve, edit, or delete reviews.
+8. **Guest Checkout Isolation**: Unauthenticated shoppers may create a strictly validated `/orders/{orderId}` document with `isGuest == true`, no `userId`, `status == 'Pending'`, `paymentMethod == 'COD'`, and server timestamps. Guests can NEVER `get`, `list`, `update`, or `delete` any order document. Signed-in orders must set `isGuest == false` and `userId == request.auth.uid`.
 
 ## 2. The "Dirty Dozen" Adversarial Payloads
 1. **Identity Spoofing on Order**: Authenticated user A writes `/orders/ord1` with `userId: "userB"`. -> `PERMISSION_DENIED`

@@ -27,6 +27,7 @@ export const UserProfileView: React.FC<UserProfileProps> = ({
   const [savingInfo, setSavingInfo] = useState(false);
   const [name, setName] = useState(user.name);
   const [phone, setPhone] = useState(user.phone);
+  const [marketingOptIn, setMarketingOptIn] = useState(user.marketingOptIn !== false);
 
   const [isAddingAddress, setIsAddingAddress] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
@@ -44,9 +45,10 @@ export const UserProfileView: React.FC<UserProfileProps> = ({
     try {
       await updateUserProfileInfo(user.uid, {
         name: name.trim(),
-        phone: phone.trim()
+        phone: phone.trim(),
+        marketingOptIn
       });
-      onUpdateUser({ ...user, name: name.trim(), phone: phone.trim() });
+      onUpdateUser({ ...user, name: name.trim(), phone: phone.trim(), marketingOptIn });
       setIsEditingInfo(false);
       showToast('প্রোফাইল সফলভাবে আপডেট হয়েছে');
     } catch {
@@ -153,6 +155,7 @@ export const UserProfileView: React.FC<UserProfileProps> = ({
                   onClick={() => {
                     setName(user.name);
                     setPhone(user.phone);
+                    setMarketingOptIn(user.marketingOptIn !== false);
                     setIsEditingInfo(true);
                   }}
                   className="p-2 text-[#6C7771] hover:text-[#0F5C3F] hover:bg-[#F1F3EF] rounded-lg transition-colors"
@@ -193,6 +196,15 @@ export const UserProfileView: React.FC<UserProfileProps> = ({
                   />
                 </div>
               </div>
+              <label className="flex items-center gap-2 text-xs text-[#4B5751] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="w-4 h-4 accent-[#0F5C3F]"
+                />
+                <span>বিশেষ অফার ও কুপনের খবর পেতে চাই</span>
+              </label>
               <div className="flex items-center gap-2">
                 <button
                   type="submit"

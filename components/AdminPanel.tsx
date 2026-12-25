@@ -20,7 +20,12 @@ import {
   Loader2,
   Check,
   Eye,
-  EyeOff
+  EyeOff,
+  Image as ImageIcon,
+  Upload,
+  Users,
+  Download,
+  Copy
 } from 'lucide-react';
 import {
   Product,
@@ -30,11 +35,16 @@ import {
   Category,
   Coupon,
   Review,
-  StoreConfig
+  StoreConfig,
+  UserProfile
 } from '../types';
 import {
   saveProductDoc,
   deleteProductDoc,
+  saveSlideDoc,
+  deleteSlideDoc,
+  uploadStoreImage,
+  fetchAllUsersAdmin,
   updateOrderStatusDoc,
   deleteOrderDoc,
   fetchAllOrdersAdmin,
@@ -90,6 +100,34 @@ const PRESET_IMAGES = [
   { label: 'গৃহস্থালি (স্টুডিও কার্ড)', value: 'studio:HOUSEHOLD' }
 ];
 
+const HERO_PRESET_IMAGES = [
+  { label: 'তাজা বাজার ব্যানার', value: STORE_MEDIA.heroFreshGrocery },
+  { label: 'অফার ও কম্বো ব্যানার', value: STORE_MEDIA.heroOffersBundle },
+  { label: 'অর্গানিক সবজি ব্যানার', value: STORE_MEDIA.heroOrganicProduce }
+];
+
+interface CustomerContact {
+  key: string;
+  name: string;
+  email: string;
+  phone: string;
+  source: 'GMAIL' | 'GUEST';
+  marketingOptIn: boolean;
+  orderCount: number;
+  totalSpent: number;
+  lastOrderDate?: string;
+}
+
+function getUploadErrorMessage(err: unknown): string {
+  const msg = err instanceof Error ? err.message : '';
+  if (msg === 'INVALID_FILE_TYPE') return 'শুধুমাত্র ছবির ফাইল (JPG, PNG, WebP) নির্বাচন করুন';
+  if (msg === 'FILE_TOO_LARGE') return 'ছবির সাইজ ৫ এমবির কম হতে হবে';
+  if (msg.includes('storage/unauthorized') || msg.includes('storage/')) {
+    return 'Firebase Storage-এ আপলোড করতে পারেনি। অনুগ্রহ করে Firebase Console থেকে Storage চালু ও রুলস যাচাই করুন।';
+  }
+  return 'ছবি আপলোড করতে সমস্যা হয়েছে। প্রয়োজনে URL বা প্রিসেট ব্যবহার করুন।';
+}
+
 const AdminPanel: React.FC<AdminPanelProps> = ({
   isSignedIn,
   isAdmin,
@@ -102,17 +140,23 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   showToast
 }) => {
   const [activeTab, setActiveTab] = useState<
-    'DASHBOARD' | 'PRODUCTS' | 'ORDERS' | 'COUPONS' | 'REVIEWS' | 'SETTINGS'
+    'DASHBOARD' | 'PRODUCTS' | 'SLIDES' | 'ORDERS' | 'CUSTOMERS' | 'COUPONS' | 'REVIEWS' | 'SETTINGS'
   >('DASHBOARD');
 
   const [orders, setOrders] = useState<Order[]>([]);
+  const [users, setUsers] = useState<UserProfile[]>([]);
   const [coupons, setCoupons] = useState<Coupon[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoadingAdmin, setIsLoadingAdmin] = useState(false);
   const [isSeeding, setIsSeeding] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isUploadingProductImg, setIsUploadingProductImg] = useState(false);
+  const [isUploadingSlideImg, setIsUploadingSlideImg] = useState(false);
   const [confirmDeleteProductId, setConfirmDeleteProductId] = useState<string | null>(null);
+  const [confirmDeleteSlideId, setConfirmDeleteSlideId] = useState<string | null>(null);
   const [confirmSeed, setConfirmSeed] = useState(false);
+  const [customerFilter, setCustomerFilter] = useState<'ALL' | 'EMAIL' | 'OPTIN'>('ALL');
+  const [customerSearch, setCustomerSearch] = useState('');
 
   const [configDraft, setConfigDraft] = useState<StoreConfig>(storeConfig);
 
@@ -124,12 +168,14 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     if (!isAdmin) return;
     setIsLoadingAdmin(true);
     try {
-      const [ordList, cpnList, revList] = await Promise.all([
+      const [ordList, userList, cpnList, revList] = await Promise.all([
         fetchAllOrdersAdmin(),
+        fetchAllUsersAdmin().catch(() => []),
         fetchAllCouponsAdmin(),
         fetchAllReviewsAdmin()
       ]);
       setOrders(ordList);
+      setUsers(userList);
       setCoupons(cpnList);
       setReviews(revList);
     } catch {
@@ -158,6 +204,17 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     image: STORE_MEDIA.catFreshProduce,
     description: '',
     stock: '50'
+  });
+
+  // Slide modal state
+  const [isSlideModalOpen, setIsSlideModalOpen] = useState(false);
+  const [editingSlideId, setEditingSlideId] = useState<string | null>(null);
+  const [slideForm, setSlideForm] = useState({
+    title: '',
+    subtitle: '',
+    buttonText: 'বাজার করুন',
+    image: STORE_MEDIA.heroFreshGrocery,
+    sortOrder: '0'
   });
 
   // Coupon form
@@ -202,6 +259,74 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     });
   }, [orders, orderSearchQuery, orderStatusFilter]);
 
+  const customerDirectory = useMemo<CustomerContact[]>(() => {
+    const map = new Map<string, CustomerContact>();
+
+    users.forEach((u) => {
+      const email = (u.email || '').trim().toLowerCase();
+      const key = email || `uid:${u.uid}`;
+      map.set(key, {
+        key,
+        name: u.name || 'গ্রাহক',
+        email: u.email || '',
+        phone: u.phone || '',
+        source: 'GMAIL',
+        marketingOptIn: u.marketingOptIn !== false,
+        orderCount: 0,
+        totalSpent: 0
+      });
+    });
+
+    orders.forEach((o) => {
+      const email = (o.customerEmail || '').trim().toLowerCase();
+      const cleanPhone = (o.phone || '').replace(/\s+/g, '');
+      const key = email || (cleanPhone ? `phone:${cleanPhone}` : `order:${o.id}`);
+      const existing = map.get(key);
+      if (existing) {
+        existing.orderCount += 1;
+        if (o.status !== 'Cancelled') existing.totalSpent += o.total;
+        if (!existing.phone && o.phone) existing.phone = o.phone;
+        if (!existing.email && o.customerEmail) existing.email = o.customerEmail;
+        if (o.marketingOptIn !== undefined && existing.source === 'GUEST') {
+          existing.marketingOptIn = o.marketingOptIn;
+        }
+        if (!existing.lastOrderDate || o.date > existing.lastOrderDate) {
+          existing.lastOrderDate = o.date;
+        }
+      } else {
+        map.set(key, {
+          key,
+          name: o.customerName || 'গ্রাহক',
+          email: o.customerEmail || '',
+          phone: o.phone || '',
+          source: o.isGuest ? 'GUEST' : 'GMAIL',
+          marketingOptIn: o.marketingOptIn === true,
+          orderCount: 1,
+          totalSpent: o.status !== 'Cancelled' ? o.total : 0,
+          lastOrderDate: o.date
+        });
+      }
+    });
+
+    return Array.from(map.values()).sort((a, b) => b.totalSpent - a.totalSpent);
+  }, [users, orders]);
+
+  const filteredCustomers = useMemo(() => {
+    const q = customerSearch.trim().toLowerCase();
+    return customerDirectory.filter((c) => {
+      const matchesFilter =
+        customerFilter === 'ALL' ||
+        (customerFilter === 'EMAIL' && Boolean(c.email)) ||
+        (customerFilter === 'OPTIN' && c.marketingOptIn);
+      const matchesQuery =
+        !q ||
+        c.name.toLowerCase().includes(q) ||
+        c.email.toLowerCase().includes(q) ||
+        c.phone.includes(q);
+      return matchesFilter && matchesQuery;
+    });
+  }, [customerDirectory, customerFilter, customerSearch]);
+
   const stats = useMemo(() => {
     const totalSales = orders
       .filter((o) => o.status === 'Delivered')
@@ -215,9 +340,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       pendingOrders,
       totalOrders: orders.length,
       pendingReviews,
-      activeCoupons: coupons.filter((c) => c.isActive).length
+      activeCoupons: coupons.filter((c) => c.isActive).length,
+      marketingLeads: customerDirectory.filter((c) => c.email && c.marketingOptIn).length
     };
-  }, [orders, reviews, coupons]);
+  }, [orders, reviews, coupons, customerDirectory]);
 
   const handleAdminSignIn = async () => {
     try {
@@ -352,6 +478,152 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
     } catch {
       showToast('পণ্য মুছতে সমস্যা হয়েছে', 'error');
     }
+  };
+
+  const handleProductImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingProductImg(true);
+    try {
+      const url = await uploadStoreImage(file, 'products');
+      setProductForm((prev) => ({ ...prev, image: url }));
+      showToast('পণ্যের ছবি আপলোড হয়েছে');
+    } catch (err) {
+      showToast(getUploadErrorMessage(err), 'error');
+    } finally {
+      setIsUploadingProductImg(false);
+    }
+  };
+
+  const openAddSlideModal = () => {
+    setEditingSlideId(null);
+    setSlideForm({
+      title: '',
+      subtitle: '',
+      buttonText: 'বাজার করুন',
+      image: STORE_MEDIA.heroFreshGrocery,
+      sortOrder: String(slides.length)
+    });
+    setIsSlideModalOpen(true);
+  };
+
+  const openEditSlideModal = (slide: Slide) => {
+    setEditingSlideId(slide.id);
+    setSlideForm({
+      title: slide.title,
+      subtitle: slide.subtitle,
+      buttonText: slide.buttonText,
+      image: slide.image,
+      sortOrder: String(slide.sortOrder ?? 0)
+    });
+    setIsSlideModalOpen(true);
+  };
+
+  const handleSlideImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingSlideImg(true);
+    try {
+      const url = await uploadStoreImage(file, 'slides');
+      setSlideForm((prev) => ({ ...prev, image: url }));
+      showToast('স্লাইড ব্যানার ছবি আপলোড হয়েছে');
+    } catch (err) {
+      showToast(getUploadErrorMessage(err), 'error');
+    } finally {
+      setIsUploadingSlideImg(false);
+    }
+  };
+
+  const saveSlide = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!slideForm.image.trim() || !slideForm.title.trim()) {
+      showToast('স্লাইডের ছবি এবং শিরোনাম দিন', 'error');
+      return;
+    }
+    setIsSaving(true);
+    try {
+      await saveSlideDoc(
+        {
+          image: slideForm.image.trim(),
+          title: slideForm.title.trim(),
+          subtitle: slideForm.subtitle.trim(),
+          buttonText: slideForm.buttonText.trim() || 'বাজার করুন',
+          sortOrder: parseInt(slideForm.sortOrder, 10) || 0
+        },
+        editingSlideId
+      );
+      showToast(editingSlideId ? 'স্লাইড আপডেট হয়েছে' : 'নতুন স্লাইড যোগ হয়েছে');
+      setIsSlideModalOpen(false);
+      await onRefreshStorefront();
+    } catch {
+      showToast('স্লাইড সংরক্ষণ করতে সমস্যা হয়েছে', 'error');
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const handleDeleteSlide = async (id: string) => {
+    try {
+      await deleteSlideDoc(id);
+      setConfirmDeleteSlideId(null);
+      showToast('স্লাইড মুছে ফেলা হয়েছে');
+      await onRefreshStorefront();
+    } catch {
+      showToast('স্লাইড মুছতে সমস্যা হয়েছে', 'error');
+    }
+  };
+
+  const handleCopyEmails = async () => {
+    const emails = Array.from(
+      new Set(filteredCustomers.map((c) => c.email.trim()).filter(Boolean))
+    );
+    if (emails.length === 0) {
+      showToast('কপি করার মতো কোনো ইমেইল পাওয়া যায়নি', 'error');
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(emails.join(', '));
+      showToast(`${emails.length}টি ইমেইল কপি হয়েছে`);
+    } catch {
+      showToast('ইমেইল কপি করা যায়নি', 'error');
+    }
+  };
+
+  const handleExportCustomersCsv = () => {
+    if (filteredCustomers.length === 0) {
+      showToast('এক্সপোর্ট করার মতো গ্রাহক তালিকা নেই', 'error');
+      return;
+    }
+    const header = ['Name', 'Email', 'Phone', 'Source', 'MarketingOptIn', 'OrderCount', 'TotalSpentBDT', 'LastOrderDate'];
+    const esc = (v: string | number | boolean | undefined) => {
+      const s = String(v ?? '');
+      return `"${s.replace(/"/g, '""')}"`;
+    };
+    const rows = filteredCustomers.map((c) =>
+      [
+        esc(c.name),
+        esc(c.email),
+        esc(c.phone),
+        esc(c.source),
+        esc(c.marketingOptIn ? 'Yes' : 'No'),
+        esc(c.orderCount),
+        esc(c.totalSpent),
+        esc(c.lastOrderDate ? c.lastOrderDate.split('T')[0] : '')
+      ].join(',')
+    );
+    const csvContent = '\uFEFF' + [header.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `samsuls-grocery-customers-${new Date().toISOString().split('T')[0]}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('গ্রাহক তালিকা CSV হিসেবে ডাউনলোড হয়েছে');
   };
 
   const handleOrderStatusChange = async (id: string, status: OrderStatus) => {
@@ -505,7 +777,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
   const navItems: { id: typeof activeTab; label: string; Icon: React.FC<{ size?: number }> }[] = [
     { id: 'DASHBOARD', label: 'সারসংক্ষেপ', Icon: TrendingUp },
     { id: 'PRODUCTS', label: 'পণ্য তালিকা', Icon: Package },
+    { id: 'SLIDES', label: 'স্লাইড শো', Icon: ImageIcon },
     { id: 'ORDERS', label: 'অর্ডারসমূহ', Icon: ClipboardList },
+    { id: 'CUSTOMERS', label: 'গ্রাহক ও মার্কেটিং', Icon: Users },
     { id: 'COUPONS', label: 'কুপন কোড', Icon: Tag },
     { id: 'REVIEWS', label: 'গ্রাহক মতামত', Icon: MessageSquare },
     { id: 'SETTINGS', label: 'দোকান ও ডাটাবেস', Icon: Settings }
@@ -580,9 +854,9 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 </p>
               </div>
               <div className="bg-white border border-[#E2E6E1] rounded-2xl p-5">
-                <p className="text-xs text-[#6C7771]">সক্রিয় কুপন · রিভিউ অপেক্ষায়</p>
+                <p className="text-xs text-[#6C7771]">মার্কেটিং ইমেইল · মোট গ্রাহক</p>
                 <p className="font-mono-tabular text-2xl font-semibold text-[#141C18] mt-1">
-                  {stats.activeCoupons} / {stats.pendingReviews}
+                  {stats.marketingLeads} / {customerDirectory.length}
                 </p>
               </div>
             </div>
@@ -706,6 +980,90 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
           </div>
         )}
 
+        {activeTab === 'SLIDES' && (
+          <div className="space-y-5">
+            <div className="bg-white border border-[#E2E6E1] rounded-2xl p-5 sm:p-6 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <h3 className="font-display text-2xl text-[#141C18]">হোমপেজ স্লাইড শো</h3>
+                <p className="text-xs text-[#6C7771] mt-1">
+                  ছবি আপলোড করে অথবা লিংক দিয়ে ব্যানার স্লাইড যোগ ও পরিবর্তন করুন।
+                </p>
+              </div>
+              <button
+                onClick={openAddSlideModal}
+                className="h-10 px-4 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-sm font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              >
+                <Plus size={16} />
+                <span>নতুন স্লাইড যোগ করুন</span>
+              </button>
+            </div>
+
+            {slides.length === 0 ? (
+              <div className="bg-white border border-dashed border-[#D3D9D1] rounded-2xl py-16 text-center text-sm text-[#6C7771]">
+                কোনো স্লাইড সংরক্ষিত নেই।
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {slides.map((s) => (
+                  <div
+                    key={s.id}
+                    className="bg-white border border-[#E2E6E1] rounded-2xl overflow-hidden flex flex-col"
+                  >
+                    <div className="relative aspect-[16/9] bg-[#F1F3EF]">
+                      <img
+                        src={s.image}
+                        alt={s.title}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="p-5 flex-1 flex flex-col justify-between gap-4">
+                      <div>
+                        <p className="text-xs text-[#6C7771] font-mono-tabular mb-1">
+                          ক্রম: {s.sortOrder ?? 0} · বাটন: {s.buttonText}
+                        </p>
+                        <h4 className="font-display text-lg text-[#141C18]">{s.title}</h4>
+                        <p className="text-xs text-[#4B5751] mt-1 line-clamp-2">{s.subtitle}</p>
+                      </div>
+                      <div className="flex items-center justify-end gap-2 pt-3 border-t border-[#E2E6E1]">
+                        <button
+                          onClick={() => openEditSlideModal(s)}
+                          className="h-8 px-3 rounded-lg border border-[#E2E6E1] text-xs font-semibold text-[#141C18] hover:border-[#0F5C3F] inline-flex items-center gap-1"
+                        >
+                          <Edit size={13} /> সম্পাদনা
+                        </button>
+                        {confirmDeleteSlideId === s.id ? (
+                          <>
+                            <button
+                              onClick={() => handleDeleteSlide(s.id)}
+                              className="h-8 px-3 rounded-lg bg-red-600 text-white text-xs font-semibold"
+                            >
+                              নিশ্চিত
+                            </button>
+                            <button
+                              onClick={() => setConfirmDeleteSlideId(null)}
+                              className="h-8 px-2 text-xs text-[#4B5751]"
+                            >
+                              বাতিল
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            onClick={() => setConfirmDeleteSlideId(s.id)}
+                            className="h-8 px-2.5 rounded-lg text-red-700 hover:bg-red-50 text-xs font-semibold inline-flex items-center gap-1"
+                          >
+                            <Trash2 size={13} /> মুছুন
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {activeTab === 'ORDERS' && (
           <div className="space-y-4">
             <div className="bg-white border border-[#E2E6E1] rounded-2xl p-4 sm:p-5 flex flex-col md:flex-row gap-3 md:items-center justify-between">
@@ -771,6 +1129,11 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                           </span>
                           <span className="inline-flex items-center gap-1">
                             <MapPin size={13} className="text-[#0F5C3F]" /> {o.address}
+                          </span>
+                          <span className="text-[#6C7771]">
+                            {o.isGuest ? 'গেস্ট অর্ডার' : 'Gmail লগইন'}
+                            {o.customerEmail ? ` · ${o.customerEmail}` : ''}
+                            {o.marketingOptIn ? ' · অফার সম্মতি ✓' : ''}
                           </span>
                         </div>
 
@@ -844,6 +1207,117 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                 })}
               </div>
             )}
+          </div>
+        )}
+
+        {activeTab === 'CUSTOMERS' && (
+          <div className="space-y-4">
+            <div className="bg-white border border-[#E2E6E1] rounded-2xl p-5 sm:p-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <h3 className="font-display text-2xl text-[#141C18]">গ্রাহক ও মার্কেটিং তালিকা</h3>
+                  <p className="text-xs text-[#6C7771] mt-1">
+                    Gmail লগইনকৃত ও গেস্ট অর্ডার করা গ্রাহকদের তথ্য একত্রে সাজানো।
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={handleCopyEmails}
+                    className="h-9 px-3.5 rounded-lg border border-[#E2E6E1] hover:border-[#0F5C3F] text-xs font-semibold text-[#141C18] inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Copy size={14} /> ইমেইল কপি
+                  </button>
+                  <button
+                    onClick={handleExportCustomersCsv}
+                    className="h-9 px-3.5 rounded-lg bg-[#0F5C3F] hover:bg-[#0B4630] text-white text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+                  >
+                    <Download size={14} /> CSV ডাউনলোড
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex flex-col md:flex-row gap-3 md:items-center justify-between">
+                <div className="relative flex-1 max-w-sm">
+                  <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#6C7771]" />
+                  <input
+                    type="text"
+                    placeholder="নাম, ইমেইল বা ফোন খুঁজুন..."
+                    value={customerSearch}
+                    onChange={(e) => setCustomerSearch(e.target.value)}
+                    className="w-full h-10 pl-9 pr-3 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                  />
+                </div>
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {[
+                    { id: 'ALL' as const, label: 'সব গ্রাহক' },
+                    { id: 'EMAIL' as const, label: 'ইমেইল আছে' },
+                    { id: 'OPTIN' as const, label: 'মার্কেটিং সম্মতি' }
+                  ].map((f) => (
+                    <button
+                      key={f.id}
+                      onClick={() => setCustomerFilter(f.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 transition-colors ${
+                        customerFilter === f.id
+                          ? 'bg-[#141C18] text-white'
+                          : 'bg-[#F1F3EF] text-[#4B5751] hover:text-[#141C18]'
+                      }`}
+                    >
+                      {f.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="bg-white border border-[#E2E6E1] rounded-2xl overflow-hidden">
+              {filteredCustomers.length === 0 ? (
+                <p className="py-16 text-center text-sm text-[#6C7771]">
+                  কোনো গ্রাহকের তথ্য পাওয়া যায়নি।
+                </p>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-[#F8F9F7] text-xs text-[#6C7771] border-b border-[#E2E6E1]">
+                      <tr>
+                        <th className="py-3 px-5 text-left font-semibold">নাম</th>
+                        <th className="py-3 px-4 text-left font-semibold">ইমেইল ও ফোন</th>
+                        <th className="py-3 px-4 text-left font-semibold">ধরন</th>
+                        <th className="py-3 px-4 text-left font-semibold">মার্কেটিং</th>
+                        <th className="py-3 px-4 text-right font-semibold">অর্ডার</th>
+                        <th className="py-3 px-5 text-right font-semibold">মোট ব্যয়</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#E2E6E1]">
+                      {filteredCustomers.map((c) => (
+                        <tr key={c.key} className="hover:bg-[#F8F9F7]/70 transition-colors">
+                          <td className="py-3 px-5 font-semibold text-[#141C18] whitespace-nowrap">
+                            {c.name}
+                          </td>
+                          <td className="py-3 px-4 text-xs text-[#4B5751]">
+                            <p className="truncate max-w-[220px]">{c.email || '—'}</p>
+                            <p className="font-mono-tabular text-[#6C7771] mt-0.5">{c.phone || '—'}</p>
+                          </td>
+                          <td className="py-3 px-4 text-xs text-[#4B5751] whitespace-nowrap">
+                            {c.source === 'GMAIL' ? 'Gmail লগইন' : 'গেস্ট'}
+                          </td>
+                          <td className="py-3 px-4 text-xs whitespace-nowrap">
+                            <span className={c.marketingOptIn ? 'text-[#0F5C3F] font-semibold' : 'text-[#6C7771]'}>
+                              {c.marketingOptIn ? 'অনুমতি আছে' : 'না'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono-tabular text-[#4B5751]">
+                            {c.orderCount}
+                          </td>
+                          <td className="py-3 px-5 text-right font-mono-tabular font-semibold text-[#141C18]">
+                            ৳{c.totalSpent}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1200,6 +1674,10 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   <span className="font-semibold text-[#141C18] tabular-nums">{reviews.length}টি ডকুমেন্ট</span>
                 </div>
                 <div className="p-3 rounded-xl bg-[#F8F9F7] border border-[#E2E6E1]">
+                  <span className="font-mono-tabular text-[#6C7771] block">users</span>
+                  <span className="font-semibold text-[#141C18] tabular-nums">{users.length}টি ডকুমেন্ট</span>
+                </div>
+                <div className="p-3 rounded-xl bg-[#F8F9F7] border border-[#E2E6E1]">
                   <span className="font-mono-tabular text-[#6C7771] block">config/store</span>
                   <span className="font-semibold text-[#0F5C3F]">সংযুক্ত</span>
                 </div>
@@ -1275,6 +1753,31 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
                   alt={productForm.name || 'প্রিভিউ'}
                   category={productForm.category}
                 />
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#F8F9F7] border border-dashed border-[#C5CCC3] flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-[#4B5751]">
+                  <p className="font-semibold text-[#141C18]">ডিভাইস থেকে ছবি আপলোড করুন</p>
+                  <p className="text-[#6C7771] mt-0.5">JPG, PNG বা WebP · সর্বোচ্চ ৫ MB</p>
+                </div>
+                <label
+                  className={`h-9 px-4 rounded-lg bg-[#0F5C3F] hover:bg-[#0B4630] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isUploadingProductImg ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  {isUploadingProductImg ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Upload size={14} />
+                  )}
+                  <span>{isUploadingProductImg ? 'আপলোড হচ্ছে...' : 'ছবি নির্বাচন করুন'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleProductImageUpload}
+                    className="hidden"
+                  />
+                </label>
               </div>
 
               <div>
@@ -1408,11 +1911,167 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
 
               <button
                 type="submit"
-                disabled={isSaving}
+                disabled={isSaving || isUploadingProductImg}
                 className="w-full h-11 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
               >
                 {isSaving && <Loader2 size={16} className="animate-spin" />}
                 <span>{editingProductId ? 'পরিবর্তন সংরক্ষণ করুন' : 'পণ্য যোগ করুন'}</span>
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Slide Add/Edit Modal */}
+      {isSlideModalOpen && (
+        <div
+          className="fixed inset-0 z-[110] bg-[#141C18]/50 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsSlideModalOpen(false)}
+        >
+          <div
+            className="bg-white border border-[#E2E6E1] rounded-2xl w-full max-w-lg p-6 sm:p-8 max-h-[90vh] overflow-y-auto no-scrollbar animate-fade-in"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-4 border-b border-[#E2E6E1] mb-5">
+              <h3 className="font-display text-2xl text-[#141C18]">
+                {editingSlideId ? 'স্লাইড সম্পাদনা' : 'নতুন স্লাইড যোগ করুন'}
+              </h3>
+              <button
+                onClick={() => setIsSlideModalOpen(false)}
+                className="p-1.5 text-[#6C7771] hover:text-[#141C18] rounded-lg"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <form onSubmit={saveSlide} className="space-y-4">
+              <div className="aspect-[16/9] rounded-xl overflow-hidden border border-[#E2E6E1] bg-[#F1F3EF]">
+                <img
+                  src={slideForm.image}
+                  alt={slideForm.title || 'স্লাইড প্রিভিউ'}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+              </div>
+
+              <div className="p-3.5 rounded-xl bg-[#F8F9F7] border border-dashed border-[#C5CCC3] flex flex-wrap items-center justify-between gap-3">
+                <div className="text-xs text-[#4B5751]">
+                  <p className="font-semibold text-[#141C18]">স্লাইড ব্যানার ছবি আপলোড করুন</p>
+                  <p className="text-[#6C7771] mt-0.5">আড়াআড়ি ছবি (১৬:৯) সবচেয়ে ভালো দেখায় · সর্বোচ্চ ৫ MB</p>
+                </div>
+                <label
+                  className={`h-9 px-4 rounded-lg bg-[#0F5C3F] hover:bg-[#0B4630] text-white text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                    isUploadingSlideImg ? 'opacity-60 pointer-events-none' : ''
+                  }`}
+                >
+                  {isUploadingSlideImg ? (
+                    <Loader2 size={14} className="animate-spin" />
+                  ) : (
+                    <Upload size={14} />
+                  )}
+                  <span>{isUploadingSlideImg ? 'আপলোড হচ্ছে...' : 'ছবি আপলোড'}</span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleSlideImageUpload}
+                    className="hidden"
+                  />
+                </label>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                  অথবা প্রিসেট ব্যানার বাছাই করুন
+                </label>
+                <select
+                  value={
+                    HERO_PRESET_IMAGES.some((p) => p.value === slideForm.image)
+                      ? slideForm.image
+                      : ''
+                  }
+                  onChange={(e) => {
+                    if (e.target.value) setSlideForm({ ...slideForm, image: e.target.value });
+                  }}
+                  className="w-full h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none focus:border-[#0F5C3F]"
+                >
+                  <option value="">আপলোড বা কাস্টম লিংক</option>
+                  {HERO_PRESET_IMAGES.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                  ছবির URL (ঐচ্ছিক)
+                </label>
+                <input
+                  type="text"
+                  maxLength={2000}
+                  value={slideForm.image}
+                  onChange={(e) => setSlideForm({ ...slideForm, image: e.target.value })}
+                  placeholder="https://..."
+                  className="w-full h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none focus:border-[#0F5C3F]"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[#4B5751] block mb-1">শিরোনাম *</label>
+                <input
+                  required
+                  maxLength={120}
+                  value={slideForm.title}
+                  onChange={(e) => setSlideForm({ ...slideForm, title: e.target.value })}
+                  placeholder="যেমন: তাজা বাজার সরাসরি আপনার ঘরে"
+                  className="w-full h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none focus:border-[#0F5C3F]"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-medium text-[#4B5751] block mb-1">উপ-শিরোনাম</label>
+                <textarea
+                  rows={2}
+                  maxLength={300}
+                  value={slideForm.subtitle}
+                  onChange={(e) => setSlideForm({ ...slideForm, subtitle: e.target.value })}
+                  placeholder="সংক্ষিপ্ত বিবরণ..."
+                  className="w-full p-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none focus:border-[#0F5C3F]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-medium text-[#4B5751] block mb-1">বাটনের লেখা *</label>
+                  <input
+                    required
+                    maxLength={40}
+                    value={slideForm.buttonText}
+                    onChange={(e) => setSlideForm({ ...slideForm, buttonText: e.target.value })}
+                    className="w-full h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm outline-none focus:border-[#0F5C3F]"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-medium text-[#4B5751] block mb-1">ক্রম নম্বর</label>
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={slideForm.sortOrder}
+                    onChange={(e) => setSlideForm({ ...slideForm, sortOrder: e.target.value })}
+                    className="w-full h-10 px-3 bg-[#F8F9F7] border border-[#E2E6E1] rounded-lg text-sm font-mono-tabular outline-none focus:border-[#0F5C3F]"
+                  />
+                </div>
+              </div>
+
+              <button
+                type="submit"
+                disabled={isSaving || isUploadingSlideImg}
+                className="w-full h-11 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl text-sm font-semibold flex items-center justify-center gap-2 transition-colors disabled:opacity-60"
+              >
+                {isSaving && <Loader2 size={16} className="animate-spin" />}
+                <span>{editingSlideId ? 'পরিবর্তন সংরক্ষণ করুন' : 'স্লাইড যোগ করুন'}</span>
               </button>
             </form>
           </div>

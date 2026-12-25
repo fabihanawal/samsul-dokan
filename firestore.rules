@@ -58,13 +58,14 @@ service cloud.firestore {
     // ---------- Entity Validation Blueprints ----------
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'email', 'name', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['uid', 'email', 'name', 'phone', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'name', 'phone', 'photoURL', 'marketingOptIn', 'createdAt', 'updatedAt'])
         && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
         && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
         && isOptionalString(data, 'phone', 20)
         && isOptionalString(data, 'photoURL', 1000)
+        && isOptionalBool(data, 'marketingOptIn')
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
@@ -108,10 +109,13 @@ service cloud.firestore {
     }
 
     function isValidOrder(data) {
-      return data.keys().hasAll(['userId', 'customerName', 'phone', 'address', 'items', 'subtotal', 'discount', 'deliveryFee', 'total', 'paymentMethod', 'status', 'date', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['userId', 'customerName', 'phone', 'address', 'notes', 'items', 'subtotal', 'discount', 'deliveryFee', 'total', 'couponCode', 'paymentMethod', 'status', 'date', 'createdAt', 'updatedAt'])
-        && isValidId(data.userId)
+      return data.keys().hasAll(['isGuest', 'customerName', 'phone', 'address', 'items', 'subtotal', 'discount', 'deliveryFee', 'total', 'paymentMethod', 'status', 'date', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'isGuest', 'customerName', 'customerEmail', 'marketingOptIn', 'phone', 'address', 'notes', 'items', 'subtotal', 'discount', 'deliveryFee', 'total', 'couponCode', 'paymentMethod', 'status', 'date', 'createdAt', 'updatedAt'])
+        && (!('userId' in data) || isValidId(data.userId))
+        && data.isGuest is bool
         && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 100
+        && isOptionalString(data, 'customerEmail', 160)
+        && isOptionalBool(data, 'marketingOptIn')
         && data.phone is string && data.phone.size() >= 10 && data.phone.size() <= 20
         && data.address is string && data.address.size() >= 5 && data.address.size() <= 300
         && isOptionalString(data, 'notes', 300)
@@ -197,7 +201,7 @@ service cloud.firestore {
         && incoming().uid == existing().uid
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoURL', 'updatedAt']);
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'photoURL', 'marketingOptIn', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(userId);
 
       // Master Gate Subcollection for Saved Delivery Addresses
@@ -301,26 +305,32 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // ---------- /orders (PII Protected + Terminal State Locked) ----------
+    // ---------- /orders (PII Protected + Guest Create Allowed + Terminal State Locked) ----------
     match /orders/{orderId} {
-      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && existing().userId == request.auth.uid));
-      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
-      allow create: if isVerified() && isValidId(orderId)
+      allow get: if isValidId(orderId) && (isAdmin() || (isSignedIn() && ('userId' in existing()) && existing().userId == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && ('userId' in existing()) && existing().userId == request.auth.uid);
+      allow create: if isValidId(orderId)
         && isValidOrder(incoming())
-        && incoming().userId == request.auth.uid
         && incoming().status == 'Pending'
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (isVerified() && incoming().isGuest == false && ('userId' in incoming()) && incoming().userId == request.auth.uid) ||
+          (request.auth == null && incoming().isGuest == true && !('userId' in incoming()))
+        );
       allow update: if isVerified() && isValidId(orderId)
         && isValidOrder(incoming())
-        && incoming().userId == existing().userId
+        && incoming().isGuest == existing().isGuest
+        && ((!('userId' in existing()) && !('userId' in incoming())) || (('userId' in existing()) && ('userId' in incoming()) && incoming().userId == existing().userId))
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
           // Tier 1: Admin status transitions
           (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])) ||
           // Tier 2: Owner may cancel ONLY their own Pending order (Terminal State Lock)
-          (existing().userId == request.auth.uid
+          (existing().isGuest == false
+            && ('userId' in existing())
+            && existing().userId == request.auth.uid
             && existing().status == 'Pending'
             && incoming().status == 'Cancelled'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))

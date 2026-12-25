@@ -29,6 +29,9 @@
           "type": "string",
           "maxLength": 1000
         },
+        "marketingOptIn": {
+          "type": "boolean"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time"
@@ -167,10 +170,20 @@
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$"
         },
+        "isGuest": {
+          "type": "boolean"
+        },
         "customerName": {
           "type": "string",
           "minLength": 1,
           "maxLength": 100
+        },
+        "customerEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "marketingOptIn": {
+          "type": "boolean"
         },
         "phone": {
           "type": "string",
@@ -226,7 +239,7 @@
           "format": "date-time"
         }
       },
-      "required": ["userId", "customerName", "phone", "address", "items", "subtotal", "discount", "deliveryFee", "total", "paymentMethod", "status", "date", "createdAt", "updatedAt"]
+      "required": ["isGuest", "customerName", "phone", "address", "items", "subtotal", "discount", "deliveryFee", "total", "paymentMethod", "status", "date", "createdAt", "updatedAt"]
     },
     "Coupon": {
       "title": "Coupon",

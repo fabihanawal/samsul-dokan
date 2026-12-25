@@ -20,7 +20,8 @@ import {
   MapPin,
   ArrowRight,
   MessageCircle,
-  Loader2
+  Loader2,
+  Mail
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import {
@@ -48,6 +49,7 @@ import {
   testConnection,
   checkIsAdminUser,
   ensureUserProfile,
+  updateUserProfileInfo,
   addUserAddress,
   fetchProducts,
   fetchSlides,
@@ -147,8 +149,10 @@ const App: React.FC = () => {
   // Checkout form controlled states
   const [checkoutName, setCheckoutName] = useState('');
   const [checkoutPhone, setCheckoutPhone] = useState('');
+  const [checkoutEmail, setCheckoutEmail] = useState('');
   const [checkoutAddress, setCheckoutAddress] = useState('');
   const [checkoutNotes, setCheckoutNotes] = useState('');
+  const [marketingOptIn, setMarketingOptIn] = useState(true);
   const [saveAddressToProfile, setSaveAddressToProfile] = useState(true);
 
   // Review form state
@@ -204,6 +208,8 @@ const App: React.FC = () => {
           setUserOrders(orders);
           setCheckoutName((prev) => prev || profile.name);
           setCheckoutPhone((prev) => prev || profile.phone);
+          setCheckoutEmail(profile.email || user.email || '');
+          setMarketingOptIn(profile.marketingOptIn !== false);
           const defaultAddr =
             profile.addresses.find((a) => a.isDefault)?.address || profile.addresses[0]?.address;
           if (defaultAddr) {
@@ -308,6 +314,8 @@ const App: React.FC = () => {
     setCurrentUser(null);
     setIsAdmin(false);
     setUserOrders([]);
+    setCheckoutEmail('');
+    setMarketingOptIn(true);
     showToast('লগআউট সম্পন্ন হয়েছে');
     setView('STORE');
   };
@@ -353,15 +361,23 @@ const App: React.FC = () => {
       showToast('আপনার ব্যাগ খালি', 'error');
       return;
     }
-    if (!firebaseUser || !currentUser) {
-      setIsAuthOpen(true);
-      showToast('অর্ডার করতে অনুগ্রহ করে লগইন করুন', 'error');
+    if (checkoutName.trim().length < 1) {
+      showToast('আপনার নাম লিখুন', 'error');
+      return;
+    }
+    if (checkoutPhone.trim().length < 10) {
+      showToast('সঠিক মোবাইল নম্বর লিখুন (কমপক্ষে ১০ সংখ্যা)', 'error');
       return;
     }
     if (checkoutAddress.trim().length < 5) {
       showToast('পূর্ণাঙ্গ ডেলিভারি ঠিকানা লিখুন', 'error');
       return;
     }
+
+    const isSignedInOrder = Boolean(firebaseUser && currentUser);
+    const resolvedEmail = isSignedInOrder
+      ? (firebaseUser?.email || currentUser?.email || checkoutEmail.trim())
+      : checkoutEmail.trim();
 
     setIsPlacingOrder(true);
     try {
@@ -375,8 +391,11 @@ const App: React.FC = () => {
       }));
 
       const created = await createOrderDoc({
-        userId: firebaseUser.uid,
+        userId: isSignedInOrder ? firebaseUser!.uid : undefined,
+        isGuest: !isSignedInOrder,
         customerName: checkoutName.trim(),
+        customerEmail: resolvedEmail || undefined,
+        marketingOptIn,
         phone: checkoutPhone.trim(),
         address: checkoutAddress.trim(),
         notes: checkoutNotes.trim() || undefined,
@@ -388,26 +407,51 @@ const App: React.FC = () => {
         couponCode: appliedCoupon?.code
       });
 
-      // Optionally save new address into user's /addresses subcollection
-      if (saveAddressToProfile) {
-        const exists = currentUser.addresses.some(
-          (a) => a.address.trim() === checkoutAddress.trim()
-        );
-        if (!exists) {
+      if (isSignedInOrder && firebaseUser && currentUser) {
+        // Optionally sync marketing opt-in and phone if missing
+        const nextPhone = currentUser.phone || checkoutPhone.trim();
+        if (
+          currentUser.marketingOptIn !== marketingOptIn ||
+          currentUser.phone !== nextPhone
+        ) {
           try {
-            const added = await addUserAddress(firebaseUser.uid, {
-              label: 'বাসা',
-              address: checkoutAddress.trim(),
-              isDefault: currentUser.addresses.length === 0
+            await updateUserProfileInfo(firebaseUser.uid, {
+              name: currentUser.name,
+              phone: nextPhone,
+              marketingOptIn
             });
-            setCurrentUser({ ...currentUser, addresses: [...currentUser.addresses, added] });
+            setCurrentUser((prev) =>
+              prev ? { ...prev, phone: nextPhone, marketingOptIn } : prev
+            );
           } catch {
             // non-blocking
           }
         }
+
+        // Optionally save new address into user's /addresses subcollection
+        if (saveAddressToProfile) {
+          const exists = currentUser.addresses.some(
+            (a) => a.address.trim() === checkoutAddress.trim()
+          );
+          if (!exists) {
+            try {
+              const added = await addUserAddress(firebaseUser.uid, {
+                label: 'বাসা',
+                address: checkoutAddress.trim(),
+                isDefault: currentUser.addresses.length === 0
+              });
+              setCurrentUser((prev) =>
+                prev ? { ...prev, addresses: [...prev.addresses, added] } : prev
+              );
+            } catch {
+              // non-blocking
+            }
+          }
+        }
+
+        setUserOrders((prev) => [created, ...prev]);
       }
 
-      setUserOrders((prev) => [created, ...prev]);
       setLastOrder(created);
       setCart([]);
       setAppliedCoupon(null);
@@ -970,18 +1014,33 @@ const App: React.FC = () => {
                   </p>
                 </div>
 
-                {!currentUser && (
+                {!currentUser ? (
                   <div className="p-4 rounded-xl bg-[#EBF4F0] border border-[#CBE2D6] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <p className="text-sm text-[#141C18]">
-                      অর্ডার নিশ্চিত করতে ও ট্র্যাকিং পেতে Google দিয়ে লগইন করুন।
-                    </p>
+                    <div className="space-y-0.5">
+                      <p className="text-sm font-semibold text-[#141C18]">
+                        চাইলে Gmail দিয়ে দ্রুত লগইন করুন (ঐচ্ছিক)
+                      </p>
+                      <p className="text-xs text-[#4B5751]">
+                        লগইন করলে ঠিকানা সেভ থাকবে ও বিশেষ অফার পাবেন — অথবা নিচে সরাসরি গেস্ট হিসেবেই অর্ডার করুন।
+                      </p>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setIsAuthOpen(true)}
-                      className="h-9 px-4 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-xs font-semibold whitespace-nowrap shrink-0"
+                      className="h-9 px-4 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors"
                     >
-                      লগইন করুন
+                      <Mail size={14} />
+                      <span>Gmail দিয়ে লগইন</span>
                     </button>
+                  </div>
+                ) : (
+                  <div className="px-4 py-3 rounded-xl bg-[#F8F9F7] border border-[#E2E6E1] flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <CheckCircle size={15} className="text-[#0F5C3F] shrink-0" />
+                      <span className="text-[#4B5751] truncate">
+                        লগইন করা অ্যাকাউন্ট: <strong className="text-[#141C18]">{currentUser.email}</strong>
+                      </span>
+                    </div>
                   </div>
                 )}
 
@@ -1073,17 +1132,45 @@ const App: React.FC = () => {
                     />
                   </div>
 
-                  {currentUser && (
+                  {!currentUser && (
+                    <div>
+                      <label className="text-xs font-medium text-[#4B5751] block mb-1">
+                        ইমেইল ঠিকানা (ঐচ্ছিক — বিশেষ অফার ও রসিদের জন্য)
+                      </label>
+                      <input
+                        type="email"
+                        maxLength={160}
+                        value={checkoutEmail}
+                        onChange={(e) => setCheckoutEmail(e.target.value)}
+                        placeholder="example@gmail.com"
+                        className="w-full h-11 px-3.5 bg-[#F8F9F7] border border-[#E2E6E1] focus:border-[#0F5C3F] rounded-lg text-sm outline-none"
+                      />
+                    </div>
+                  )}
+
+                  <div className="space-y-2.5 pt-1">
+                    {currentUser && (
+                      <label className="flex items-center gap-2 text-xs text-[#4B5751] cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={saveAddressToProfile}
+                          onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                          className="w-4 h-4 accent-[#0F5C3F]"
+                        />
+                        <span>এই ঠিকানাটি ভবিষ্যতের জন্য প্রোফাইলে সংরক্ষণ করুন</span>
+                      </label>
+                    )}
+
                     <label className="flex items-center gap-2 text-xs text-[#4B5751] cursor-pointer">
                       <input
                         type="checkbox"
-                        checked={saveAddressToProfile}
-                        onChange={(e) => setSaveAddressToProfile(e.target.checked)}
+                        checked={marketingOptIn}
+                        onChange={(e) => setMarketingOptIn(e.target.checked)}
                         className="w-4 h-4 accent-[#0F5C3F]"
                       />
-                      <span>এই ঠিকানাটি ভবিষ্যতের জন্য প্রোফাইলে সংরক্ষণ করুন</span>
+                      <span>ভবিষ্যতের বিশেষ অফার, কুপন ও ছাড়ের খবর ইমেইল/ফোনে পেতে চাই</span>
                     </label>
-                  )}
+                  </div>
 
                   <button
                     type="submit"
@@ -1156,28 +1243,56 @@ const App: React.FC = () => {
         )}
 
         {view === 'ORDER_SUCCESS' && (
-          <div className="max-w-lg mx-auto py-20 px-4 text-center animate-fade-in space-y-6">
+          <div className="max-w-lg mx-auto py-16 px-4 text-center animate-fade-in space-y-6">
             <div className="w-14 h-14 rounded-2xl bg-[#EBF4F0] text-[#0F5C3F] flex items-center justify-center mx-auto">
               <CheckCircle size={28} />
             </div>
             <div>
               <h2 className="font-display text-3xl text-[#141C18]">অর্ডার সফলভাবে গৃহীত হয়েছে</h2>
               {lastOrder && (
-                <p className="text-sm text-[#4B5751] mt-2 tabular-nums">
-                  অর্ডার নম্বর: <span className="font-mono-tabular font-semibold text-[#141C18]">#{lastOrder.id.slice(-6).toUpperCase()}</span> · সর্বমোট ৳{lastOrder.total}
-                </p>
+                <div className="mt-4 p-4 rounded-xl bg-white border border-[#E2E6E1] text-left text-sm space-y-1.5">
+                  <div className="flex justify-between">
+                    <span className="text-[#6C7771]">অর্ডার নম্বর</span>
+                    <span className="font-mono-tabular font-semibold text-[#141C18]">
+                      #{lastOrder.id.slice(-6).toUpperCase()}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#6C7771]">গ্রাহক</span>
+                    <span className="font-medium text-[#141C18]">{lastOrder.customerName}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-[#6C7771]">মোবাইল</span>
+                    <span className="font-mono-tabular text-[#141C18]">{lastOrder.phone}</span>
+                  </div>
+                  <div className="flex justify-between pt-2 border-t border-[#E2E6E1]">
+                    <span className="font-medium text-[#141C18]">সর্বমোট বিল (COD)</span>
+                    <span className="font-mono-tabular font-semibold text-[#0F5C3F]">
+                      ৳{lastOrder.total}
+                    </span>
+                  </div>
+                </div>
               )}
-              <p className="text-sm text-[#6C7771] mt-3 leading-relaxed">
+              <p className="text-sm text-[#6C7771] mt-4 leading-relaxed">
                 ধন্যবাদ! আমাদের প্রতিনিধি শীঘ্রই আপনাকে কল করে নিশ্চিত করবেন এবং নির্ধারিত ঠিকানায় পৌঁছে দেবেন।
               </p>
             </div>
             <div className="flex flex-wrap justify-center gap-3 pt-2">
-              <button
-                onClick={() => setView('MY_ORDERS')}
-                className="h-11 px-5 border border-[#E2E6E1] bg-white hover:border-[#0F5C3F] rounded-xl text-sm font-semibold text-[#141C18] transition-colors"
-              >
-                অর্ডার ট্র্যাক করুন
-              </button>
+              {currentUser ? (
+                <button
+                  onClick={() => setView('MY_ORDERS')}
+                  className="h-11 px-5 border border-[#E2E6E1] bg-white hover:border-[#0F5C3F] rounded-xl text-sm font-semibold text-[#141C18] transition-colors"
+                >
+                  অর্ডার ট্র্যাক করুন
+                </button>
+              ) : (
+                <button
+                  onClick={() => setIsAuthOpen(true)}
+                  className="h-11 px-5 border border-[#E2E6E1] bg-white hover:border-[#0F5C3F] rounded-xl text-sm font-semibold text-[#141C18] transition-colors"
+                >
+                  ভবিষ্যতে দ্রুত অর্ডারে Gmail লগইন
+                </button>
+              )}
               <button
                 onClick={() => setView('STORE')}
                 className="h-11 px-6 bg-[#0F5C3F] hover:bg-[#0B4630] text-white rounded-xl text-sm font-semibold transition-colors"
@@ -1446,6 +1561,8 @@ const App: React.FC = () => {
           setCurrentUser(profile);
           setCheckoutName((prev) => prev || profile.name);
           setCheckoutPhone((prev) => prev || profile.phone);
+          setCheckoutEmail(profile.email || '');
+          setMarketingOptIn(profile.marketingOptIn !== false);
           const defaultAddr =
             profile.addresses.find((a) => a.isDefault)?.address || profile.addresses[0]?.address;
           if (defaultAddr) setCheckoutAddress((prev) => prev || defaultAddr);

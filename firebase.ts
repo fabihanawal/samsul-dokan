@@ -23,6 +23,7 @@ import {
   serverTimestamp,
   writeBatch
 } from 'firebase/firestore';
+import { getStorage, ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 import firebaseConfig from './firebase-applet-config.json';
 import {
   Category,
@@ -38,10 +39,11 @@ import {
   UserProfile
 } from './types';
 
-// Initialize Firebase App, named Firestore database, and Auth
+// Initialize Firebase App, named Firestore database, Auth, and Storage
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const storage = getStorage(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 
@@ -128,6 +130,72 @@ function clampNum(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, n));
 }
 
+// ---------- Image Upload (Firebase Storage + Client Compression) ----------
+async function compressImageToJpegBlob(file: File, maxDimension: number, quality = 0.82): Promise<Blob> {
+  return new Promise((resolve, reject) => {
+    const objectUrl = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      let { width, height } = img;
+      if (width > maxDimension || height > maxDimension) {
+        if (width >= height) {
+          height = Math.round((height * maxDimension) / width);
+          width = maxDimension;
+        } else {
+          width = Math.round((width * maxDimension) / height);
+          height = maxDimension;
+        }
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, width);
+      canvas.height = Math.max(1, height);
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        reject(new Error('CANVAS_ERROR'));
+        return;
+      }
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(
+        (blob) => {
+          if (blob) resolve(blob);
+          else reject(new Error('COMPRESS_ERROR'));
+        },
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error('IMAGE_LOAD_ERROR'));
+    };
+    img.src = objectUrl;
+  });
+}
+
+export async function uploadStoreImage(
+  file: File,
+  folder: 'products' | 'slides'
+): Promise<string> {
+  if (!file.type.startsWith('image/')) {
+    throw new Error('INVALID_FILE_TYPE');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('FILE_TOO_LARGE');
+  }
+  const maxDim = folder === 'slides' ? 1400 : 900;
+  const compressedBlob = await compressImageToJpegBlob(file, maxDim, 0.82);
+  const safeBase = file.name
+    .replace(/\.[^/.]+$/, '')
+    .replace(/[^a-zA-Z0-9_\-]/g, '_')
+    .slice(0, 40) || 'image';
+  const filePath = `${folder}/${Date.now()}_${safeBase}.jpg`;
+  const storageRef = ref(storage, filePath);
+  await uploadBytes(storageRef, compressedBlob, { contentType: 'image/jpeg' });
+  const downloadUrl = await getDownloadURL(storageRef);
+  return downloadUrl;
+}
+
 // ---------- Auth Helpers ----------
 export async function signInWithGoogle(): Promise<User> {
   const result = await signInWithPopup(auth, googleProvider);
@@ -166,6 +234,7 @@ export async function ensureUserProfile(authUser: User): Promise<UserProfile> {
         email: initialEmail,
         name: initialName,
         phone: '',
+        marketingOptIn: true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp()
       };
@@ -179,7 +248,8 @@ export async function ensureUserProfile(authUser: User): Promise<UserProfile> {
         email: initialEmail,
         name: initialName,
         phone: '',
-        photoURL: authUser.photoURL || undefined
+        photoURL: authUser.photoURL || undefined,
+        marketingOptIn: true
       };
     } else {
       const d = snap.data();
@@ -189,7 +259,8 @@ export async function ensureUserProfile(authUser: User): Promise<UserProfile> {
         email: d.email || authUser.email || '',
         name: d.name || authUser.displayName || 'গ্রাহক',
         phone: d.phone || '',
-        photoURL: d.photoURL || authUser.photoURL || undefined
+        photoURL: d.photoURL || authUser.photoURL || undefined,
+        marketingOptIn: d.marketingOptIn !== false
       };
     }
 
@@ -202,19 +273,45 @@ export async function ensureUserProfile(authUser: User): Promise<UserProfile> {
 
 export async function updateUserProfileInfo(
   uid: string,
-  updates: { name: string; phone: string }
+  updates: { name: string; phone: string; marketingOptIn?: boolean }
 ): Promise<void> {
   const path = `users/${uid}`;
   try {
     const userRef = doc(db, 'users', uid);
-    const payload = {
+    const payload: Record<string, unknown> = {
       name: clampStr(updates.name, 100),
       phone: clampStr(updates.phone, 20),
       updatedAt: serverTimestamp()
     };
+    if (updates.marketingOptIn !== undefined) {
+      payload.marketingOptIn = Boolean(updates.marketingOptIn);
+    }
     await updateDoc(userRef, payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function fetchAllUsersAdmin(): Promise<UserProfile[]> {
+  const path = 'users';
+  try {
+    const q = query(collection(db, path), limit(200));
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => {
+      const data = d.data();
+      return {
+        id: d.id,
+        uid: String(data.uid || d.id),
+        email: String(data.email || ''),
+        name: String(data.name || 'গ্রাহক'),
+        phone: String(data.phone || ''),
+        photoURL: data.photoURL ? String(data.photoURL) : undefined,
+        marketingOptIn: data.marketingOptIn !== false,
+        addresses: []
+      };
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, path);
   }
 }
 
@@ -393,6 +490,42 @@ export async function fetchSlides(): Promise<Slide[]> {
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.LIST, path);
+  }
+}
+
+export async function saveSlideDoc(
+  input: Omit<Slide, 'id'>,
+  editingId?: string | null
+): Promise<string> {
+  const slideId = editingId || makeSafeId('slide');
+  const path = `slides/${slideId}`;
+  try {
+    const payload: Record<string, unknown> = {
+      image: clampStr(input.image, 2000),
+      title: clampStr(input.title, 120),
+      subtitle: clampStr(input.subtitle, 300),
+      buttonText: clampStr(input.buttonText || 'বাজার করুন', 40),
+      sortOrder: clampNum(Math.round(input.sortOrder ?? 0), 0, 100),
+      updatedAt: serverTimestamp()
+    };
+    if (editingId) {
+      await updateDoc(doc(db, 'slides', slideId), payload);
+    } else {
+      payload.createdAt = serverTimestamp();
+      await setDoc(doc(db, 'slides', slideId), payload);
+    }
+    return slideId;
+  } catch (error) {
+    handleFirestoreError(error, editingId ? OperationType.UPDATE : OperationType.CREATE, path);
+  }
+}
+
+export async function deleteSlideDoc(slideId: string): Promise<void> {
+  const path = `slides/${slideId}`;
+  try {
+    await deleteDoc(doc(db, 'slides', slideId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
 
@@ -668,8 +801,11 @@ function mapOrderDoc(d: { id: string; data: () => Record<string, unknown> }): Or
   }));
   return {
     id: d.id,
-    userId: String(data.userId || ''),
+    userId: data.userId ? String(data.userId) : undefined,
+    isGuest: data.isGuest !== undefined ? Boolean(data.isGuest) : !data.userId,
     customerName: String(data.customerName || ''),
+    customerEmail: data.customerEmail ? String(data.customerEmail) : undefined,
+    marketingOptIn: data.marketingOptIn !== undefined ? Boolean(data.marketingOptIn) : undefined,
     phone: String(data.phone || ''),
     address: String(data.address || ''),
     notes: data.notes ? String(data.notes) : undefined,
@@ -686,8 +822,11 @@ function mapOrderDoc(d: { id: string; data: () => Record<string, unknown> }): Or
 }
 
 export async function createOrderDoc(input: {
-  userId: string;
+  userId?: string;
+  isGuest: boolean;
   customerName: string;
+  customerEmail?: string;
+  marketingOptIn?: boolean;
   phone: string;
   address: string;
   notes?: string;
@@ -712,7 +851,7 @@ export async function createOrderDoc(input: {
     }));
 
     const payload: Record<string, unknown> = {
-      userId: input.userId,
+      isGuest: Boolean(input.isGuest),
       customerName: clampStr(input.customerName, 100),
       phone: clampStr(input.phone, 20),
       address: clampStr(input.address, 300),
@@ -728,6 +867,15 @@ export async function createOrderDoc(input: {
       updatedAt: serverTimestamp()
     };
 
+    if (!input.isGuest && input.userId) {
+      payload.userId = input.userId;
+    }
+    if (input.customerEmail && input.customerEmail.trim()) {
+      payload.customerEmail = clampStr(input.customerEmail, 160);
+    }
+    if (input.marketingOptIn !== undefined) {
+      payload.marketingOptIn = Boolean(input.marketingOptIn);
+    }
     if (input.notes && input.notes.trim()) {
       payload.notes = clampStr(input.notes, 300);
     }
@@ -738,8 +886,11 @@ export async function createOrderDoc(input: {
     await setDoc(doc(db, 'orders', orderId), payload);
     return {
       id: orderId,
-      userId: input.userId,
+      userId: payload.userId as string | undefined,
+      isGuest: payload.isGuest as boolean,
       customerName: payload.customerName as string,
+      customerEmail: payload.customerEmail as string | undefined,
+      marketingOptIn: payload.marketingOptIn as boolean | undefined,
       phone: payload.phone as string,
       address: payload.address as string,
       notes: payload.notes as string | undefined,
