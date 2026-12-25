@@ -15,6 +15,7 @@ import {
   setDoc,
   updateDoc,
   deleteDoc,
+  deleteField,
   collection,
   query,
   where,
@@ -640,7 +641,10 @@ export async function saveProductDoc(
   input: Omit<Product, 'id'>,
   editingId?: string | null
 ): Promise<string> {
-  const productId = editingId || makeSafeId('prod');
+  const cleanEditingId = editingId
+    ? editingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128)
+    : null;
+  const productId = cleanEditingId || makeSafeId('prod');
   const path = `products/${productId}`;
   try {
     const price = clampNum(input.price, 0, 1000000);
@@ -651,9 +655,9 @@ export async function saveProductDoc(
     const isOffer = Boolean(originalPrice && originalPrice > price);
 
     const safePayload: Record<string, unknown> = {
-      name: clampStr(input.name, 120),
+      name: clampStr(input.name, 120) || 'পণ্য',
       price,
-      unit: clampStr(input.unit || 'কেজি', 30),
+      unit: clampStr(input.unit || 'কেজি', 30) || 'কেজি',
       category: input.category,
       image: clampStr(input.image, 2000),
       description: clampStr(input.description, 600),
@@ -665,15 +669,25 @@ export async function saveProductDoc(
       safePayload.originalPrice = originalPrice;
     }
 
-    if (editingId) {
-      await updateDoc(doc(db, 'products', productId), safePayload);
+    const productRef = doc(db, 'products', productId);
+    if (cleanEditingId) {
+      const existingSnap = await getDoc(productRef);
+      if (existingSnap.exists()) {
+        if (originalPrice === undefined && 'originalPrice' in existingSnap.data()) {
+          safePayload.originalPrice = deleteField();
+        }
+        await updateDoc(productRef, safePayload);
+      } else {
+        safePayload.createdAt = serverTimestamp();
+        await setDoc(productRef, safePayload);
+      }
     } else {
       safePayload.createdAt = serverTimestamp();
-      await setDoc(doc(db, 'products', productId), safePayload);
+      await setDoc(productRef, safePayload);
     }
     return productId;
   } catch (error) {
-    handleFirestoreError(error, editingId ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, cleanEditingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 
@@ -712,26 +726,36 @@ export async function saveSlideDoc(
   input: Omit<Slide, 'id'>,
   editingId?: string | null
 ): Promise<string> {
-  const slideId = editingId || makeSafeId('slide');
+  const cleanEditingId = editingId
+    ? editingId.replace(/[^a-zA-Z0-9_\-]/g, '_').slice(0, 128)
+    : null;
+  const slideId = cleanEditingId || makeSafeId('slide');
   const path = `slides/${slideId}`;
   try {
     const payload: Record<string, unknown> = {
       image: clampStr(input.image, 2000),
-      title: clampStr(input.title, 120),
+      title: clampStr(input.title, 120) || 'ব্যানার',
       subtitle: clampStr(input.subtitle, 300),
-      buttonText: clampStr(input.buttonText || 'বাজার করুন', 40),
+      buttonText: clampStr(input.buttonText || 'বাজার করুন', 40) || 'বাজার করুন',
       sortOrder: clampNum(Math.round(input.sortOrder ?? 0), 0, 100),
       updatedAt: serverTimestamp()
     };
-    if (editingId) {
-      await updateDoc(doc(db, 'slides', slideId), payload);
+    const slideRef = doc(db, 'slides', slideId);
+    if (cleanEditingId) {
+      const existingSnap = await getDoc(slideRef);
+      if (existingSnap.exists()) {
+        await updateDoc(slideRef, payload);
+      } else {
+        payload.createdAt = serverTimestamp();
+        await setDoc(slideRef, payload);
+      }
     } else {
       payload.createdAt = serverTimestamp();
-      await setDoc(doc(db, 'slides', slideId), payload);
+      await setDoc(slideRef, payload);
     }
     return slideId;
   } catch (error) {
-    handleFirestoreError(error, editingId ? OperationType.UPDATE : OperationType.CREATE, path);
+    handleFirestoreError(error, cleanEditingId ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
 

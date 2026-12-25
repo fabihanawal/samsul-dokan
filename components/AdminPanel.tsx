@@ -129,6 +129,30 @@ function getUploadErrorMessage(err: unknown): string {
   return 'ছবি আপলোড করতে সমস্যা হয়েছে। অনুগ্রহ করে আবার চেষ্টা করুন বা ছবির URL দিন।';
 }
 
+function getSaveErrorMessage(err: unknown, fallback: string): string {
+  const raw = err instanceof Error ? err.message : String(err || '');
+  let detail = raw;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.error === 'string') {
+      detail = parsed.error;
+    }
+  } catch {
+    // not JSON
+  }
+  const lower = detail.toLowerCase();
+  if (lower.includes('permission') || lower.includes('missing or insufficient')) {
+    return 'অনুমতি নেই: অনুগ্রহ করে অনুমোদিত অ্যাডমিন Gmail দিয়ে পুনরায় লগইন করুন';
+  }
+  if (lower.includes('quota')) {
+    return 'আজকের ডাটাবেস কোটা শেষ হয়ে গেছে, আগামীকাল আবার চেষ্টা করুন';
+  }
+  if (lower.includes('not found') || lower.includes('no document to update')) {
+    return 'ডকুমেন্ট পাওয়া যায়নি—অনুগ্রহ করে পেজটি রিফ্রেশ করে আবার চেষ্টা করুন';
+  }
+  return fallback;
+}
+
 const AdminPanel: React.FC<AdminPanelProps> = ({
   isSignedIn,
   isAdmin,
@@ -463,8 +487,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       showToast(editingProductId ? 'পণ্য আপডেট হয়েছে' : 'নতুন পণ্য যোগ হয়েছে');
       setIsProductModalOpen(false);
       await onRefreshStorefront();
-    } catch {
-      showToast('পণ্য সংরক্ষণ করতে সমস্যা হয়েছে', 'error');
+    } catch (err) {
+      showToast(getSaveErrorMessage(err, 'পণ্য সংরক্ষণ করতে সমস্যা হয়েছে'), 'error');
     } finally {
       setIsSaving(false);
     }
@@ -566,8 +590,8 @@ const AdminPanel: React.FC<AdminPanelProps> = ({
       showToast(editingSlideId ? 'স্লাইড আপডেট হয়েছে' : 'নতুন স্লাইড যোগ হয়েছে');
       setIsSlideModalOpen(false);
       await onRefreshStorefront();
-    } catch {
-      showToast('স্লাইড সংরক্ষণ করতে সমস্যা হয়েছে', 'error');
+    } catch (err) {
+      showToast(getSaveErrorMessage(err, 'স্লাইড সংরক্ষণ করতে সমস্যা হয়েছে'), 'error');
     } finally {
       setIsSaving(false);
     }
